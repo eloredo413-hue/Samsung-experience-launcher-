@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Draws Samsung Experience style navigation buttons as PNGs for Good Lock -> NavStar.
 
-Original drawings in the style of the Samsung Experience 8/9 nav bar:
-recents = two overlapping rounded squares, home = rounded-rectangle outline,
-back = curved return arrow. Output: navbar/out/{white,black}/{recents,home,back}.png
+Shapes traced from a Galaxy S8 (Samsung Experience) screenshot: recents = two
+offset hooked lines, home = a square of two L shapes open at two corners,
+back = a left arrow whose lower arm stops short of the shaft. Output: navbar/out/{white,black}/{recents,home,back}.png
 """
 import math
 import os
@@ -27,39 +27,40 @@ def finish(img):
     return img.resize((SIZE, SIZE), Image.LANCZOS)
 
 
+K = 9.0       # px of the 192 px icon per pixel of the 220 px-wide S8 screenshot
+C = SIZE / 2
+
+
+def poly(d, pts, color):
+    """Polyline with round joins and caps, coordinates in screenshot pixels from the centre."""
+    w = int(0.8 * K * S)
+    xy = [((C + x * K) * S, (C + y * K) * S) for x, y in pts]
+    d.line(xy, fill=color, width=w, joint="curve")
+    for x, y in (xy[0], xy[-1]):
+        d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=color)
+
+
 def recents(color):
+    """Two offset lines: the upper one hooks up at its right end, the lower one down at its left end."""
     img, d = canvas()
-    w = u(6.5)
-    d.rounded_rectangle([u(40), u(25), u(73), u(58)], radius=u(5), outline=color, width=int(w))
-    # clear a margin around the front square so the two outlines don't touch
-    d.rounded_rectangle([u(27) - 1.6 * w, u(38) - 1.6 * w, u(60) + 1.6 * w, u(71) + 1.6 * w],
-                        radius=u(8), fill=(0, 0, 0, 0))
-    d.rounded_rectangle([u(27), u(38), u(60), u(71)], radius=u(5), outline=color, width=int(w))
+    poly(d, [(-4, -1.6), (4, -1.6), (4, -4.6)], color)
+    poly(d, [(4, 1.4), (-4, 1.4), (-4, 4.6)], color)
     return finish(img)
 
 
 def home(color):
+    """A square drawn as two L shapes, open at the top-right and bottom-left corners."""
     img, d = canvas()
-    d.rounded_rectangle([u(27), u(36), u(73), u(64)], radius=u(9), outline=color, width=int(u(6.5)))
+    poly(d, [(4.3, -4.4), (-4.3, -4.4), (-4.3, 4.4)], color)
+    poly(d, [(4.3, -2.0), (4.3, 4.4), (-2.5, 4.4)], color)
     return finish(img)
 
 
 def back(color):
-    """U-turn arrow: arrow head on the left, line to the right, curving down and back."""
+    """Left arrow; the lower arm stops short of the shaft."""
     img, d = canvas()
-    w = int(u(6.5))
-    top, bottom = u(34), u(66)
-    r = (bottom - top) / 2
-    cx = u(60)
-    d.line([u(29), top, cx, top], fill=color, width=w)
-    d.arc([cx - r - w / 2, top - w / 2, cx + r + w / 2, bottom + w / 2], start=270, end=90, fill=color, width=w)
-    d.line([cx, bottom, u(42), bottom], fill=color, width=w)
-    head = u(10)
-    ax, ay = u(29), top
-    d.line([ax, ay, ax + head, ay - head], fill=color, width=w)
-    d.line([ax, ay, ax + head, ay + head], fill=color, width=w)
-    for x, y in [(ax, ay), (ax + head, ay - head), (ax + head, ay + head), (u(42), bottom), (cx, top), (cx, bottom)]:
-        d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=color)
+    poly(d, [(-0.4, -4.5), (-4.6, -0.3), (4.6, -0.3)], color)
+    poly(d, [(-2.9, 1.8), (-0.2, 4.5)], color)
     return finish(img)
 
 

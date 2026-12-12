@@ -16,6 +16,7 @@ import android.view.View;
  */
 public class NavBarView extends View {
     static final int RECENTS = 0, HOME = 1, BACK = 2;
+    private static final float[] POS = {0.225f, 0.5f, 0.775f};
 
     interface Listener {
         void onPress(int button);
@@ -56,7 +57,8 @@ public class NavBarView extends View {
         super(c);
         dp = c.getResources().getDisplayMetrics().density;
         stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeWidth(1.5f * dp);
+        stroke.setStrokeWidth(1.6f * dp);
+        stroke.setPathEffect(new android.graphics.CornerPathEffect(2.2f * dp));
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
         fill.setStyle(Paint.Style.FILL);
@@ -118,17 +120,17 @@ public class NavBarView extends View {
         } else {
             c.drawColor(bg);
         }
-        // Samsung Experience spaces the three buttons evenly along the bar.
-        float slot = (vertical ? getHeight() : getWidth()) / 3f;
+        // Button centres measured from a Galaxy S8 screenshot: 22.5%, 50% and 77.5% along the bar.
+        float length = vertical ? getHeight() : getWidth();
         for (int i = 0; i < 3; i++) {
             int pos = reversed ? 2 - i : i;
-            float along = slot * pos + slot / 2f;
+            float along = length * POS[pos];
             float cx = vertical ? getWidth() / 2f : along;
             float cy = vertical ? along : getHeight() / 2f;
             if (i == pressed && pressAlpha > 0) {
                 fill.setColor(press);
                 fill.setAlpha((int) (Math.min(1f, pressAlpha) * (press >>> 24)));
-                c.drawCircle(cx, cy, Math.min(Math.min(getWidth(), getHeight()) * 0.48f, 24 * dp), fill);
+                c.drawCircle(cx, cy, Math.min(Math.min(getWidth(), getHeight()) * 0.46f, 22 * dp), fill);
             }
             stroke.setColor(iconColor);
             fill.setColor(iconColor);
@@ -136,56 +138,57 @@ public class NavBarView extends View {
         }
     }
 
-    /** Icons on a 100-unit box 48dp wide, matching navbar/make_icons.py. */
+    /**
+     * Icons traced from a Galaxy S8 Samsung Experience screenshot. One unit is one
+     * pixel of that 220 px-wide screenshot (about 1.64 dp); coordinates are relative
+     * to the icon's centre. Same shapes as navbar/make_icons.py.
+     */
     private void drawIcon(Canvas c, int which, float cx, float cy) {
-        float u = 48 * dp / 100f;
-        float ox = cx - 50 * u, oy = cy - 50 * u;
+        float k = 1.64f * dp;
+        path.reset();
         switch (which) {
-            case RECENTS: {
-                // Two overlapping rounded squares; the front one hides the back one's corner.
-                RectF back = new RectF(ox + 41 * u, oy + 28 * u, ox + 69 * u, oy + 56 * u);
-                RectF front = new RectF(ox + 31 * u, oy + 40 * u, ox + 59 * u, oy + 68 * u);
-                c.save();
-                c.clipRect(front.left - 2.5f * dp, front.top - 2.5f * dp, front.right + 2.5f * dp, front.bottom + 2.5f * dp,
-                        android.graphics.Region.Op.DIFFERENCE);
-                c.drawRoundRect(back, 4 * u, 4 * u, stroke);
-                c.restore();
-                c.drawRoundRect(front, 4 * u, 4 * u, stroke);
+            case RECENTS:
+                // Two offset lines: the upper one hooks up at its right end, the lower one down at its left end.
+                path.moveTo(cx - 4 * k, cy - 1.6f * k);
+                path.lineTo(cx + 4 * k, cy - 1.6f * k);
+                path.lineTo(cx + 4 * k, cy - 4.6f * k);
+                path.moveTo(cx + 4 * k, cy + 1.4f * k);
+                path.lineTo(cx - 4 * k, cy + 1.4f * k);
+                path.lineTo(cx - 4 * k, cy + 4.6f * k);
+                break;
+            case HOME: {
+                // A square drawn as two L shapes, open at the top-right and bottom-left corners.
+                float l = cx - 4.3f * k, r = cx + 4.3f * k, t = cy - 4.4f * k, b = cy + 4.4f * k;
+                path.moveTo(r, t);
+                path.lineTo(l, t);
+                path.lineTo(l, b);
+                path.moveTo(r, t + 2.4f * k);
+                path.lineTo(r, b);
+                path.lineTo(l + 1.8f * k, b);
                 break;
             }
-            case HOME:
-                c.drawRoundRect(new RectF(ox + 29 * u, oy + 37 * u, ox + 71 * u, oy + 63 * u), 9 * u, 9 * u, stroke);
-                break;
-            default: {
+            default:
                 if (imeBack) {
-                    path.reset();
-                    path.moveTo(ox + 37 * u, oy + 44 * u);
-                    path.lineTo(ox + 50 * u, oy + 57 * u);
-                    path.lineTo(ox + 63 * u, oy + 44 * u);
-                    c.drawPath(path, stroke);
+                    path.moveTo(cx - 4.5f * k, cy - 2.2f * k);
+                    path.lineTo(cx, cy + 2.3f * k);
+                    path.lineTo(cx + 4.5f * k, cy - 2.2f * k);
                     break;
                 }
-                // U-turn arrow: head on the left, line to the right curving down and back.
-                float top = oy + 36 * u, bottom = oy + 64 * u, r = (bottom - top) / 2f, x = ox + 59 * u;
-                path.reset();
-                path.moveTo(ox + 30 * u, top);
-                path.lineTo(x, top);
-                path.arcTo(new RectF(x - r, top, x + r, bottom), 270, 180, false);
-                path.lineTo(ox + 42 * u, bottom);
-                float h = 9 * u, ax = ox + 30 * u;
-                path.moveTo(ax + h, top - h);
-                path.lineTo(ax, top);
-                path.lineTo(ax + h, top + h);
-                c.drawPath(path, stroke);
+                // Left arrow; the lower arm stops short of the shaft.
+                path.moveTo(cx - 0.4f * k, cy - 4.5f * k);
+                path.lineTo(cx - 4.6f * k, cy - 0.3f * k);
+                path.lineTo(cx + 4.6f * k, cy - 0.3f * k);
+                path.moveTo(cx - 2.9f * k, cy + 1.8f * k);
+                path.lineTo(cx - 0.2f * k, cy + 4.5f * k);
                 break;
-            }
         }
+        c.drawPath(path, stroke);
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
-        float along = vertical ? ev.getY() / (getHeight() / 3f) : ev.getX() / (getWidth() / 3f);
-        int pos = Math.max(0, Math.min(2, (int) along));
+        float f = vertical ? ev.getY() / getHeight() : ev.getX() / getWidth();
+        int pos = f < 0.3625f ? 0 : (f < 0.6375f ? 1 : 2);
         int slotIndex = reversed ? 2 - pos : pos;
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
