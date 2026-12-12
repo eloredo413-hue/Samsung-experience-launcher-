@@ -28,6 +28,9 @@ final class Toggles {
     static final int COUNT = 15;
     /** Shown in the collapsed row (Samsung Experience order). */
     static final int[] FIRST_ROW = {WIFI, SOUND, BLUETOOTH, ROTATE, FLASH, AIRPLANE};
+    /** Expanded grid order, 4 columns x 3 rows per page, as on Samsung Experience 9. */
+    static final int[] GRID = {WIFI, SOUND, BLUETOOTH, ROTATE, FLASH, AIRPLANE, POWER, DATA,
+            LOCATION, DND, BLUELIGHT, HOTSPOT, NFC, SYNC, CAST};
 
     private final Context ctx;
     private boolean torchOn;
@@ -55,9 +58,9 @@ final class Toggles {
             case WIFI: return "Wi-Fi";
             case SOUND: return "Sound";
             case BLUETOOTH: return "Bluetooth";
-            case ROTATE: return "Auto rotate";
-            case FLASH: return "Flashlight";
-            case AIRPLANE: return "Airplane mode";
+            case ROTATE: return "Auto-rotate";
+            case FLASH: return "Torch";
+            case AIRPLANE: return "Flight mode";
             case DATA: return "Mobile data";
             case LOCATION: return "Location";
             case DND: return "Do not disturb";

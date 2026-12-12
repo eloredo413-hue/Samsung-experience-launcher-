@@ -2,19 +2,18 @@ package com.sehome.panel;
 
 import android.app.Notification;
 import android.app.PendingIntent;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
-import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
+import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -30,29 +29,53 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
-/** The pull-down panel: header, quick toggles, brightness and notification cards. */
+/**
+ * The pull-down panel, laid out like the Samsung Experience 9 quick panel:
+ * one white sheet with the header, six bare toggle icons (a 4-column grid with
+ * pages when expanded), the brightness bar, notification rows separated by
+ * dividers and a NOTIFICATION SETTINGS / CLEAR bar. Colours were measured
+ * from Samsung Experience 9 screen recordings.
+ */
 final class PanelView extends FrameLayout {
-    private static final int ACCENT = 0xFF3E91FF;
+    private static final int ON = 0xFF0A93E3;       // active toggle icon
+    private static final int OFF = 0xFFB3B3B3;      // inactive toggle icon
+    private static final int SHEET = 0xFFFAFAFA;
+    private static final int DIVIDER = 0xFFE4E4E4;
+    private static final int TEXT = 0xFF141414;
+    private static final int TEXT2 = 0xFF3E3E3E;
+    private static final int TEXT3 = 0xFF777777;
+    private static final int ICON = 0xFF585858;
+    private static final int BAR = 0xFFF1F1F1;
+    private static final int PER_PAGE = 12;
 
     private final PanelService svc;
     private final Toggles toggles;
-    private final int cardColor, textColor, subColor, offColor;
+    private final boolean dark;
+    private final int sheetColor, textColor, text2, text3, dividerColor, iconColor, barColor;
     private final int slop;
 
     private final View dim;
-    private final LinearLayout content;
-    private final LinearLayout qsCard;
+    private final LinearLayout sheet;
+    private final TextView time, sep, date;
+    private final ImageView moreBtn;
     private final LinearLayout collapsedRow;
-    private final LinearLayout expandedGrid;
+    private final PagedGrid grid;
+    private final LinearLayout dots;
+    private final View brightness;
+    private final LinearLayout autoRow;
+    private final ScrollView scroll;
     private final LinearLayout notifList;
-    private final Glyph chevron;
-    private final TextView time, date;
+    private final LinearLayout bottomBar;
+    private View barDivider;
     private final List<Tile> tiles = new ArrayList<>();
     private boolean expanded;
+    private int page;
 
     private static final class Tile {
         int t;
@@ -64,113 +87,124 @@ final class PanelView extends FrameLayout {
         super(svc);
         this.svc = svc;
         this.toggles = toggles;
-        cardColor = dark ? 0xFF1E1E1E : 0xFFFAFAFA;
-        textColor = dark ? 0xFFF2F2F2 : 0xFF202020;
-        subColor = dark ? 0xFFAAAAAA : 0xFF6E6E6E;
-        offColor = dark ? 0xFF8C8C8C : 0xFF7A7A7A;
+        this.dark = dark;
+        sheetColor = dark ? 0xFF1B1B1B : SHEET;
+        textColor = dark ? 0xFFF0F0F0 : TEXT;
+        text2 = dark ? 0xFFCFCFCF : TEXT2;
+        text3 = dark ? 0xFF9A9A9A : TEXT3;
+        dividerColor = dark ? 0xFF333333 : DIVIDER;
+        iconColor = dark ? 0xFFBDBDBD : ICON;
+        barColor = dark ? 0xFF232323 : BAR;
         slop = ViewConfiguration.get(svc).getScaledTouchSlop();
         setFocusableInTouchMode(true);
 
         dim = new View(svc);
-        dim.setBackgroundColor(0x99000000);
+        dim.setBackgroundColor(0x8C000000);
+        dim.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { PanelView.this.svc.closePanel(); }
+        });
         addView(dim, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        content = new LinearLayout(svc);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(0, 0, 0, svc.navBarHeight());
-        addView(content, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        sheet = new LinearLayout(svc);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(sheetColor);
+        sheet.setElevation(dp(6));
+        sheet.setClickable(true);
+        sheet.setPadding(0, 0, 0, 0);
+        LayoutParams slp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        slp.bottomMargin = svc.navBarHeight();
+        addView(sheet, slp);
 
-        // ---- Quick settings card ----
-        qsCard = new LinearLayout(svc);
-        qsCard.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(cardColor);
-        float r = dp(6);
-        bg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
-        qsCard.setBackground(bg);
-        qsCard.setElevation(dp(8));
-        qsCard.setPadding(dp(18), svc.statusBarHeight() + dp(6), dp(18), dp(2));
-        qsCard.setClickable(true);
-        content.addView(qsCard, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
+        // ---- header: "12:28 am | Fri, 17 November"  [gear] [more]
         LinearLayout header = new LinearLayout(svc);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        time = text(26, textColor, false);
-        date = text(14, subColor, false);
-        date.setPadding(dp(10), dp(6), 0, 0);
+        header.setPadding(dp(24), dp(2), dp(8), 0);
+        time = text(15, textColor, false);
+        sep = text(15, dividerColor == DIVIDER ? 0xFFC4C4C4 : 0xFF555555, false);
+        sep.setText("  |  ");
+        date = text(15, text2, false);
         header.addView(time);
+        header.addView(sep);
         header.addView(date);
-        View spacer = new View(svc);
-        header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-        ImageView gear = new ImageView(svc);
-        gear.setImageDrawable(new Glyph(Glyph.GEAR, subColor));
-        gear.setPadding(dp(8), dp(8), dp(8), dp(8));
+        header.addView(new View(svc), new LinearLayout.LayoutParams(0, 1, 1));
+        ImageView gear = iconButton(Glyph.GEAR);
         gear.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) { PanelView.this.svc.launch(new Intent(Settings.ACTION_SETTINGS)); }
         });
-        header.addView(gear, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        ImageView more = new ImageView(svc);
-        more.setImageDrawable(new Glyph(Glyph.MORE, subColor));
-        more.setPadding(dp(8), dp(8), dp(8), dp(8));
-        more.setOnClickListener(new OnClickListener() {
+        header.addView(gear, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        moreBtn = iconButton(Glyph.MORE);
+        moreBtn.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
                 PanelView.this.svc.launch(new Intent(PanelView.this.svc, MainActivity.class));
             }
         });
-        header.addView(more, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        qsCard.addView(header);
+        header.addView(moreBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        sheet.addView(header);
 
+        // ---- collapsed: six bare icons
         collapsedRow = new LinearLayout(svc);
         collapsedRow.setOrientation(LinearLayout.HORIZONTAL);
-        collapsedRow.setPadding(0, dp(8), 0, dp(4));
+        collapsedRow.setPadding(dp(14), 0, dp(14), 0);
         for (int t : Toggles.FIRST_ROW) {
-            collapsedRow.addView(tile(t, false), new LinearLayout.LayoutParams(0, dp(52), 1));
+            collapsedRow.addView(tile(t, false), new LinearLayout.LayoutParams(0, dp(40), 1));
         }
-        qsCard.addView(collapsedRow);
+        sheet.addView(collapsedRow);
 
-        expandedGrid = new LinearLayout(svc);
-        expandedGrid.setOrientation(LinearLayout.VERTICAL);
-        expandedGrid.setVisibility(GONE);
-        for (int row = 0; row < 3; row++) {
-            LinearLayout line = new LinearLayout(svc);
-            line.setOrientation(LinearLayout.HORIZONTAL);
-            line.setPadding(0, dp(8), 0, dp(4));
-            for (int i = 0; i < 5; i++) {
-                line.addView(tile(row * 5 + i, true), new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-            }
-            expandedGrid.addView(line);
-        }
-        qsCard.addView(expandedGrid);
+        // ---- expanded: 4 x 3 grid with pages
+        grid = new PagedGrid();
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(14), 0, dp(14), 0);
+        sheet.addView(grid);
+        dots = new LinearLayout(svc);
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        dots.setGravity(Gravity.CENTER);
+        sheet.addView(dots, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(24)));
 
-        qsCard.addView(brightnessRow());
+        brightness = brightnessRow();
+        sheet.addView(brightness);
+        autoRow = autoBrightnessRow();
+        sheet.addView(autoRow);
 
-        ImageView expand = new ImageView(svc);
-        chevron = new Glyph(Glyph.EXPAND, subColor);
-        expand.setImageDrawable(chevron);
-        expand.setOnClickListener(new OnClickListener() {
-            @Override public void onClick(View v) { setExpanded(!expanded); }
-        });
-        qsCard.addView(expand, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(26)));
+        sheet.addView(handle());
 
-        // ---- Notifications ----
-        ScrollView scroll = new ScrollView(svc);
-        scroll.setFillViewport(true);
-        scroll.setOnClickListener(new OnClickListener() {
-            @Override public void onClick(View v) { PanelView.this.svc.closePanel(); }
-        });
+        // ---- notifications
+        scroll = new ScrollView(svc);
+        scroll.setVerticalScrollBarEnabled(false);
         notifList = new LinearLayout(svc);
         notifList.setOrientation(LinearLayout.VERTICAL);
-        notifList.setPadding(dp(8), dp(8), dp(8), dp(8));
         scroll.addView(notifList, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        content.addView(scroll, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+        View barDivider = new View(svc);
+        barDivider.setBackgroundColor(dividerColor);
+        sheet.addView(barDivider, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1)));
+        bottomBar = new LinearLayout(svc);
+        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomBar.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        bottomBar.setBackgroundColor(sheetColor);
+        bottomBar.setPadding(dp(8), 0, dp(8), 0);
+        TextView ns = barButton("NOTIFICATION SETTINGS");
+        ns.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                PanelView.this.svc.launch(new Intent("android.settings.NOTIFICATION_SETTINGS"));
+            }
+        });
+        bottomBar.addView(ns);
+        TextView clear = barButton("CLEAR");
+        clear.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { NotifService.dismissAll(); }
+        });
+        bottomBar.addView(clear);
+        sheet.addView(bottomBar, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(42)));
+        this.barDivider = barDivider;
+
+        setExpanded(false);
         updateClock();
-        refreshTiles();
         refreshNotifications();
     }
 
-    // ---------------------------------------------------------------- build helpers
+    // ---------------------------------------------------------------- building blocks
 
     private int dp(float v) {
         return svc.dp(v);
@@ -180,26 +214,68 @@ final class PanelView extends FrameLayout {
         TextView t = new TextView(svc);
         t.setTextSize(sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        t.setIncludeFontPadding(false);
         return t;
     }
 
-    private View tile(final int t, boolean withLabel) {
+    private ImageView iconButton(int glyph) {
+        ImageView v = new ImageView(svc);
+        v.setImageDrawable(new Glyph(glyph, iconColor));
+        v.setPadding(dp(11), dp(11), dp(11), dp(11));
+        return v;
+    }
+
+    private TextView barButton(String s) {
+        TextView t = text(12.5f, textColor, true);
+        t.setText(s);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(14), dp(12), dp(14), dp(12));
+        return t;
+    }
+
+    /** The short double line ("═") under the toggles; tap to expand/collapse. */
+    private View handle() {
+        View h = new View(svc) {
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override protected void onDraw(Canvas c) {
+                p.setColor(dark ? 0xFF8A8A8A : 0xFF707070);
+                p.setStrokeWidth(dp(1.3f));
+                float cx = getWidth() / 2f, cy = getHeight() / 2f, w = dp(8);
+                c.drawLine(cx - w, cy - dp(1.8f), cx + w, cy - dp(1.8f), p);
+                c.drawLine(cx - w, cy + dp(1.8f), cx + w, cy + dp(1.8f), p);
+            }
+        };
+        h.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { setExpanded(!expanded); }
+        });
+        h.setLayoutParams(new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(18)));
+        return h;
+    }
+
+    private View tile(final int t, boolean big) {
         LinearLayout v = new LinearLayout(svc);
         v.setOrientation(LinearLayout.VERTICAL);
-        v.setGravity(Gravity.CENTER);
-        v.setBackground(rippleless());
+        v.setGravity(Gravity.CENTER_HORIZONTAL | (big ? Gravity.TOP : Gravity.CENTER_VERTICAL));
         Tile tile = new Tile();
         tile.t = t;
-        tile.g = new Glyph(toggles.glyph(t), offColor);
+        tile.g = new Glyph(toggles.glyph(t), OFF);
         ImageView icon = new ImageView(svc);
         icon.setImageDrawable(tile.g);
-        v.addView(icon, new LinearLayout.LayoutParams(dp(28), dp(28)));
-        if (withLabel) {
-            tile.label = text(11, textColor, false);
+        v.addView(icon, new LinearLayout.LayoutParams(dp(big ? 27 : 25), dp(big ? 27 : 25)));
+        if (big) {
+            v.setPadding(dp(4), dp(6), dp(4), 0);
+            View line = new View(svc);
+            line.setBackgroundColor(dividerColor);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1));
+            lp.topMargin = dp(14);
+            v.addView(line, lp);
+            tile.label = text(13, textColor, false);
             tile.label.setGravity(Gravity.CENTER);
             tile.label.setMaxLines(2);
-            tile.label.setPadding(0, dp(6), 0, 0);
+            tile.label.setLineSpacing(dp(1), 1f);
+            tile.label.setPadding(0, dp(10), 0, 0);
             v.addView(tile.label, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         }
         v.setContentDescription(Toggles.label(t));
@@ -226,24 +302,94 @@ final class PanelView extends FrameLayout {
         return v;
     }
 
-    private Drawable rippleless() {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(Color.TRANSPARENT);
-        return d;
+    /** The 4-column toggle grid; swipe sideways to change page. */
+    private final class PagedGrid extends LinearLayout {
+        private float x0, y0;
+
+        PagedGrid() {
+            super(svc);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    x0 = ev.getX();
+                    y0 = ev.getY();
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = ev.getX() - x0;
+                    return Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(ev.getY() - y0);
+                default:
+                    return false;
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                float dx = ev.getX() - x0;
+                int pages = pageCount();
+                if (dx < -dp(40) && page < pages - 1) showPage(page + 1);
+                else if (dx > dp(40) && page > 0) showPage(page - 1);
+            }
+            return true;
+        }
+    }
+
+    private int pageCount() {
+        return (Toggles.GRID.length + PER_PAGE - 1) / PER_PAGE;
+    }
+
+    private void showPage(int p) {
+        page = p;
+        // Rebuild the grid tiles for this page (collapsed-row tiles stay registered).
+        for (int i = tiles.size() - 1; i >= Toggles.FIRST_ROW.length; i--) tiles.remove(i);
+        grid.removeAllViews();
+        int start = p * PER_PAGE;
+        for (int row = 0; row < 3; row++) {
+            LinearLayout line = new LinearLayout(svc);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 4; c++) {
+                int i = start + row * 4 + c;
+                View v = i < Toggles.GRID.length ? tile(Toggles.GRID[i], true) : new View(svc);
+                line.addView(v, new LinearLayout.LayoutParams(0, dp(116), 1));
+            }
+            grid.addView(line);
+        }
+        dots.removeAllViews();
+        for (int i = 0; i < pageCount(); i++) {
+            final boolean current = i == p;
+            View d = new View(svc) {
+                private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+                @Override protected void onDraw(Canvas c) {
+                    paint.setColor(current ? 0xFF828282 : 0xFFB8B8B8);
+                    paint.setStyle(current ? Paint.Style.STROKE : Paint.Style.FILL);
+                    paint.setStrokeWidth(dp(1.2f));
+                    c.drawCircle(getWidth() / 2f, getHeight() / 2f, dp(current ? 3.6f : 3.2f), paint);
+                }
+            };
+            dots.addView(d, new LinearLayout.LayoutParams(dp(22), dp(24)));
+        }
+        refreshTiles();
     }
 
     private View brightnessRow() {
         LinearLayout row = new LinearLayout(svc);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(6), 0, 0);
+        row.setPadding(dp(30), dp(4), dp(20), dp(4));
         ImageView sun = new ImageView(svc);
-        sun.setImageDrawable(new Glyph(Glyph.SUN, offColor));
-        row.addView(sun, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        SeekBar bar = new SeekBar(svc);
+        sun.setImageDrawable(new Glyph(Glyph.SUN, dark ? 0xFFDDDDDD : 0xFF202020));
+        row.addView(sun, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        final SeekBar bar = new SeekBar(svc);
         bar.setMax(255);
-        bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
-        bar.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        bar.setProgressDrawable(new SliderTrack());
+        bar.setThumb(new SliderThumb());
+        bar.setSplitTrack(false);
+        bar.setPadding(dp(16), 0, dp(16), 0);
         try {
             bar.setProgress(Settings.System.getInt(svc.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128));
         } catch (Exception ignored) {
@@ -266,12 +412,77 @@ final class PanelView extends FrameLayout {
 
             @Override public void onStopTrackingTouch(SeekBar s) { }
         });
-        row.addView(bar, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        final TextView auto = text(13, subColor, true);
-        auto.setText("Auto");
-        auto.setPadding(dp(12), dp(8), dp(4), dp(8));
-        updateAuto(auto);
-        auto.setOnClickListener(new OnClickListener() {
+        row.addView(bar, new LinearLayout.LayoutParams(0, dp(36), 1));
+
+        ImageView chevron = new ImageView(svc);
+        final Glyph g = new Glyph(Glyph.EXPAND, dark ? 0xFFDDDDDD : 0xFF202020);
+        chevron.setImageDrawable(g);
+        chevron.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean show = autoRow.getVisibility() != VISIBLE;
+                autoRow.setVisibility(show ? VISIBLE : GONE);
+                g.setType(show ? Glyph.COLLAPSE : Glyph.EXPAND);
+            }
+        });
+        row.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        return row;
+    }
+
+    /** Track: blue up to the thumb, grey after, and a pink "outdoor" tail at the end. */
+    private final class SliderTrack extends Drawable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        @Override public void draw(Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float cy = b.exactCenterY(), h = dp(2);
+            float frac = getLevel() / 10000f;
+            float x = b.left + b.width() * frac;
+            float tail = b.right - b.width() * 0.07f;
+            p.setStrokeWidth(h);
+            p.setColor(dark ? 0xFF5A5A5A : 0xFFC2C8C8);
+            c.drawLine(Math.max(x, b.left), cy, tail, cy, p);
+            p.setColor(0xFFEBC0B6);
+            c.drawLine(Math.max(x, tail), cy, b.right, cy, p);
+            p.setColor(0xFF3D9BD3);
+            c.drawLine(b.left, cy, x, cy, p);
+        }
+
+        @Override protected boolean onLevelChange(int level) { invalidateSelf(); return true; }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    private final class SliderThumb extends Drawable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        @Override public void draw(Canvas c) {
+            android.graphics.Rect b = getBounds();
+            p.setColor(0x33000000);
+            c.drawCircle(b.exactCenterX(), b.exactCenterY() + dp(0.8f), dp(8), p);
+            p.setColor(0xFF1BA7EE);
+            c.drawCircle(b.exactCenterX(), b.exactCenterY(), dp(8), p);
+        }
+
+        @Override public int getIntrinsicWidth() { return dp(18); }
+        @Override public int getIntrinsicHeight() { return dp(18); }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    private LinearLayout autoBrightnessRow() {
+        LinearLayout row = new LinearLayout(svc);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(30), dp(6), dp(24), dp(10));
+        TextView label = text(15, textColor, false);
+        label.setText("Auto");
+        row.addView(label, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        final TextView state = text(14, ON, true);
+        row.addView(state);
+        updateAuto(state);
+        row.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
                 if (!Settings.System.canWrite(svc)) {
                     svc.launch(toggles.writeSettingsIntent());
@@ -283,10 +494,10 @@ final class PanelView extends FrameLayout {
                                     : Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
                 } catch (Exception ignored) {
                 }
-                updateAuto(auto);
+                updateAuto(state);
             }
         });
-        row.addView(auto);
+        row.setVisibility(GONE);
         return row;
     }
 
@@ -295,45 +506,66 @@ final class PanelView extends FrameLayout {
                 == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC;
     }
 
-    private void updateAuto(TextView auto) {
+    private void updateAuto(TextView state) {
         boolean on = isAutoBrightness();
-        auto.setTextColor(on ? ACCENT : subColor);
-        auto.setCompoundDrawablePadding(dp(4));
+        state.setText(on ? "ON" : "OFF");
+        state.setTextColor(on ? ON : text3);
     }
 
     // ---------------------------------------------------------------- state
 
     void updateClock() {
         Date now = new Date();
-        time.setText(android.text.format.DateFormat.getTimeFormat(svc).format(now));
-        date.setText(android.text.format.DateFormat.format("EEE, MMMM d", now));
+        String t = android.text.format.DateFormat.getTimeFormat(svc).format(now);
+        time.setText(t.replace("AM", "am").replace("PM", "pm"));
+        date.setText(android.text.format.DateFormat.format("EEE, d MMMM", now));
     }
 
     private void setExpanded(boolean e) {
         expanded = e;
         collapsedRow.setVisibility(e ? GONE : VISIBLE);
-        expandedGrid.setVisibility(e ? VISIBLE : GONE);
-        chevron.setType(e ? Glyph.COLLAPSE : Glyph.EXPAND);
-        refreshTiles();
+        grid.setVisibility(e ? VISIBLE : GONE);
+        dots.setVisibility(e && pageCount() > 1 ? VISIBLE : GONE);
+        brightness.setVisibility(e ? VISIBLE : GONE);
+        if (!e) autoRow.setVisibility(GONE);
+        moreBtn.setVisibility(e ? VISIBLE : GONE);
+        if (e) showPage(page); else refreshTiles();
+        // Expanded: notifications get the space that's left, like on Samsung Experience.
+        scroll.getLayoutParams().height = LayoutParams.WRAP_CONTENT;
+        requestLayout();
     }
 
     void refreshTiles() {
         for (Tile tile : tiles) {
             boolean on = toggles.isOn(tile.t);
             tile.g.setType(toggles.glyph(tile.t));
-            tile.g.setColor(on ? ACCENT : offColor);
+            tile.g.setColor(on ? ON : OFF);
             if (tile.label != null) tile.label.setText(toggles.stateLabel(tile.t));
         }
+    }
+
+    @Override
+    protected void onMeasure(int w, int h) {
+        // Keep the sheet within the screen; the notification list scrolls inside it.
+        int max = MeasureSpec.getSize(h) - svc.navBarHeight();
+        scroll.getLayoutParams().height = LayoutParams.WRAP_CONTENT;
+        sheet.measure(w, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
+        if (sheet.getMeasuredHeight() >= max) {
+            int fixed = sheet.getMeasuredHeight() - scroll.getMeasuredHeight();
+            scroll.getLayoutParams().height = Math.max(dp(80), max - fixed);
+        }
+        super.onMeasure(w, h);
     }
 
     void refreshNotifications() {
         notifList.removeAllViews();
         if (NotifService.instance == null) {
-            LinearLayout c = card();
-            TextView t = text(15, textColor, true);
+            LinearLayout c = row();
+            TextView t = text(16, textColor, false);
             t.setText("Allow notification access");
-            TextView s = text(13, subColor, false);
-            s.setText("Tap here, then turn on Experience Panel so your notifications show up in this panel.");
+            TextView s = text(14, text2, false);
+            s.setText("Tap here, then turn on Experience Panel to see notifications.");
+            s.setPadding(0, dp(4), 0, 0);
             c.addView(t);
             c.addView(s);
             c.setOnClickListener(new OnClickListener() {
@@ -342,85 +574,55 @@ final class PanelView extends FrameLayout {
                 }
             });
             notifList.addView(c);
+            bottomBar.setVisibility(GONE);
+            barDivider.setVisibility(GONE);
             return;
         }
         List<StatusBarNotification> list = NotifService.current();
-        boolean anyClearable = false;
         for (StatusBarNotification n : list) {
-            View v = notificationCard(n);
+            View v = notificationRow(n);
             if (v != null) notifList.addView(v);
-            anyClearable |= n.isClearable();
         }
+        bottomBar.setVisibility(list.isEmpty() ? GONE : VISIBLE);
+        barDivider.setVisibility(list.isEmpty() ? GONE : VISIBLE);
         if (list.isEmpty()) {
-            TextView none = text(14, 0xDDFFFFFF, false);
+            TextView none = text(15, text3, false);
             none.setText("No notifications");
             none.setGravity(Gravity.CENTER);
-            none.setPadding(0, dp(24), 0, dp(24));
+            none.setPadding(0, dp(20), 0, dp(22));
             notifList.addView(none);
         }
-
-        LinearLayout bottom = new LinearLayout(svc);
-        bottom.setOrientation(LinearLayout.HORIZONTAL);
-        bottom.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable barBg = new GradientDrawable();
-        barBg.setColor(cardColor);
-        barBg.setCornerRadius(dp(8));
-        bottom.setBackground(barBg);
-        TextView settings = text(13, textColor, true);
-        settings.setText("NOTIFICATION SETTINGS");
-        settings.setGravity(Gravity.CENTER);
-        settings.setPadding(dp(8), dp(14), dp(8), dp(14));
-        settings.setOnClickListener(new OnClickListener() {
-            @Override public void onClick(View v) {
-                svc.launch(new Intent("android.settings.NOTIFICATION_SETTINGS"));
-            }
-        });
-        bottom.addView(settings, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        if (anyClearable) {
-            View divider = new View(svc);
-            divider.setBackgroundColor(subColor & 0x40FFFFFF);
-            bottom.addView(divider, new LinearLayout.LayoutParams(dp(1), dp(22)));
-            TextView clear = text(13, textColor, true);
-            clear.setText("CLEAR ALL");
-            clear.setGravity(Gravity.CENTER);
-            clear.setPadding(dp(8), dp(14), dp(8), dp(14));
-            clear.setOnClickListener(new OnClickListener() {
-                @Override public void onClick(View v) { NotifService.dismissAll(); }
-            });
-            bottom.addView(clear, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        }
-        notifList.addView(bottom);
     }
 
-    private LinearLayout card() {
+    private LinearLayout row() {
         LinearLayout c = new LinearLayout(svc);
         c.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(cardColor);
-        bg.setCornerRadius(dp(8));
-        c.setBackground(bg);
-        c.setElevation(dp(2));
-        c.setPadding(dp(16), dp(12), dp(16), dp(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(8);
-        c.setLayoutParams(lp);
+        c.setBackgroundColor(sheetColor);
+        c.setPadding(dp(24), dp(9), dp(24), dp(9));
         return c;
     }
 
-    private View notificationCard(final StatusBarNotification sbn) {
+    private View notificationRow(final StatusBarNotification sbn) {
         final Notification n = sbn.getNotification();
         Bundle ex = n.extras;
         CharSequence title = ex != null ? ex.getCharSequence(Notification.EXTRA_TITLE) : null;
-        CharSequence body = ex != null ? ex.getCharSequence(Notification.EXTRA_BIG_TEXT) : null;
-        if (TextUtils.isEmpty(body) && ex != null) body = ex.getCharSequence(Notification.EXTRA_TEXT);
+        CharSequence body = ex != null ? ex.getCharSequence(Notification.EXTRA_TEXT) : null;
+        if (TextUtils.isEmpty(body) && ex != null) body = ex.getCharSequence(Notification.EXTRA_BIG_TEXT);
         if (TextUtils.isEmpty(title) && TextUtils.isEmpty(body)) {
             if (TextUtils.isEmpty(n.tickerText)) return null;
             body = n.tickerText;
         }
-        int appColor = n.color != Notification.COLOR_DEFAULT ? (n.color | 0xFF000000) : ACCENT;
+        int appColor = n.color != Notification.COLOR_DEFAULT ? (n.color | 0xFF000000) : 0xFF3F7D8E;
+        if (dark) appColor = lighten(appColor);
 
-        LinearLayout c = card();
+        LinearLayout wrap = new LinearLayout(svc);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(sheetColor);
+        View divider = new View(svc);
+        divider.setBackgroundColor(dividerColor);
+        wrap.addView(divider, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1)));
 
+        LinearLayout c = row();
         LinearLayout top = new LinearLayout(svc);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -429,35 +631,42 @@ final class PanelView extends FrameLayout {
             small.mutate().setTint(appColor);
             ImageView iv = new ImageView(svc);
             iv.setImageDrawable(small);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(16), dp(16));
-            lp.rightMargin = dp(6);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(14), dp(14));
+            lp.rightMargin = dp(8);
             top.addView(iv, lp);
         }
         TextView app = text(12, appColor, false);
         app.setText(appLabel(sbn.getPackageName()));
         top.addView(app);
-        TextView when = text(12, subColor, false);
-        when.setText("  •  " + android.text.format.DateFormat.getTimeFormat(svc).format(new Date(sbn.getPostTime())));
+        TextView when = text(12, text3, false);
+        when.setText("  " + when(sbn.getPostTime()));
         top.addView(when);
+        ImageView chev = new ImageView(svc);
+        chev.setImageDrawable(new Glyph(Glyph.EXPAND, appColor));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        clp.leftMargin = dp(6);
+        top.addView(chev, clp);
         c.addView(top);
 
         LinearLayout mid = new LinearLayout(svc);
         mid.setOrientation(LinearLayout.HORIZONTAL);
-        mid.setPadding(0, dp(6), 0, 0);
+        mid.setGravity(Gravity.CENTER_VERTICAL);
+        mid.setPadding(0, dp(5), 0, 0);
         LinearLayout texts = new LinearLayout(svc);
         texts.setOrientation(LinearLayout.VERTICAL);
         if (!TextUtils.isEmpty(title)) {
-            TextView t = text(15, textColor, true);
+            TextView t = text(15, textColor, false);
             t.setText(title);
-            t.setMaxLines(1);
+            t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
             texts.addView(t);
         }
         if (!TextUtils.isEmpty(body)) {
-            TextView b = text(14, subColor, false);
+            TextView b = text(13.5f, text2, false);
             b.setText(body);
-            b.setMaxLines(4);
+            b.setSingleLine(true);
             b.setEllipsize(TextUtils.TruncateAt.END);
+            b.setPadding(0, dp(3), 0, 0);
             texts.addView(b);
         }
         mid.addView(texts, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
@@ -466,11 +675,7 @@ final class PanelView extends FrameLayout {
             ImageView iv = new ImageView(svc);
             iv.setImageDrawable(large);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setClipToOutline(true);
-            GradientDrawable round = new GradientDrawable();
-            round.setCornerRadius(dp(8));
-            iv.setBackground(round);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
             lp.leftMargin = dp(10);
             mid.addView(iv, lp);
         }
@@ -479,15 +684,15 @@ final class PanelView extends FrameLayout {
         if (n.actions != null && n.actions.length > 0) {
             LinearLayout acts = new LinearLayout(svc);
             acts.setOrientation(LinearLayout.HORIZONTAL);
-            acts.setPadding(0, dp(6), 0, 0);
+            acts.setPadding(0, dp(4), 0, 0);
             int shown = 0;
             for (final Notification.Action a : n.actions) {
                 if (shown == 3) break;
                 if (a.getRemoteInputs() != null && a.getRemoteInputs().length > 0) continue;
                 if (TextUtils.isEmpty(a.title)) continue;
-                TextView btn = text(13, appColor, true);
-                btn.setText(a.title.toString().toUpperCase());
-                btn.setPadding(0, dp(8), dp(22), dp(4));
+                TextView btn = text(14, appColor, true);
+                btn.setText(a.title.toString().toUpperCase(Locale.getDefault()));
+                btn.setPadding(0, dp(10), dp(26), dp(2));
                 btn.setOnClickListener(new OnClickListener() {
                     @Override public void onClick(View v) { svc.send(a.actionIntent); }
                 });
@@ -496,16 +701,30 @@ final class PanelView extends FrameLayout {
             }
             if (shown > 0) c.addView(acts);
         }
+        wrap.addView(c);
 
-        c.setOnClickListener(new OnClickListener() {
+        wrap.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
                 PendingIntent pi = n.contentIntent;
                 if ((n.flags & Notification.FLAG_AUTO_CANCEL) != 0) NotifService.dismiss(sbn);
                 if (pi != null) svc.send(pi);
             }
         });
-        if (sbn.isClearable()) c.setOnTouchListener(new SwipeToDismiss(sbn));
-        return c;
+        if (sbn.isClearable()) wrap.setOnTouchListener(new SwipeToDismiss(sbn));
+        return wrap;
+    }
+
+    private String when(long t) {
+        if (DateUtils.isToday(t)) {
+            return android.text.format.DateFormat.getTimeFormat(svc).format(new Date(t))
+                    .replace("AM", "am").replace("PM", "pm");
+        }
+        return new SimpleDateFormat("dd/MM/yy", Locale.getDefault()).format(new Date(t));
+    }
+
+    private static int lighten(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        return 0xFF000000 | ((r + 255) / 2 << 16) | ((g + 255) / 2 << 8) | (b + 255) / 2;
     }
 
     private Drawable load(Icon icon) {
@@ -544,12 +763,10 @@ final class PanelView extends FrameLayout {
                     x0 = ev.getRawX();
                     y0 = ev.getRawY();
                     dragging = false;
-                    v.setPressed(true);
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (!dragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
                         dragging = true;
-                        v.setPressed(false);
                         ViewGroup parent = (ViewGroup) v.getParent();
                         if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
                     }
@@ -559,7 +776,6 @@ final class PanelView extends FrameLayout {
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
-                    v.setPressed(false);
                     if (dragging) {
                         if (Math.abs(dx) > v.getWidth() / 3f) {
                             v.animate().translationX(Math.signum(dx) * v.getWidth()).alpha(0).setDuration(150)
@@ -574,7 +790,6 @@ final class PanelView extends FrameLayout {
                     }
                     return true;
                 default:
-                    v.setPressed(false);
                     v.animate().translationX(0).alpha(1).setDuration(150);
                     return true;
             }
@@ -587,37 +802,41 @@ final class PanelView extends FrameLayout {
         requestFocus();
         dim.setAlpha(0f);
         dim.animate().alpha(1f).setDuration(200);
-        content.setTranslationY(-getResources().getDisplayMetrics().heightPixels * 0.5f);
-        content.setAlpha(0.4f);
-        content.animate().translationY(0).alpha(1f).setDuration(260)
-                .setInterpolator(new DecelerateInterpolator(1.6f));
+        sheet.setTranslationY(-getResources().getDisplayMetrics().heightPixels * 0.4f);
+        sheet.animate().translationY(0).setDuration(240).setInterpolator(new DecelerateInterpolator(1.6f));
     }
 
     void animateOut(Runnable end) {
-        dim.animate().alpha(0f).setDuration(180);
-        content.animate().translationY(-Math.max(content.getHeight(), 1) * 0.6f).alpha(0f).setDuration(180)
+        dim.animate().alpha(0f).setDuration(170);
+        sheet.animate().translationY(-Math.max(sheet.getHeight(), 1)).setDuration(190)
                 .setInterpolator(new AccelerateInterpolator()).withEndAction(end);
     }
 
     private float downY;
-    private boolean downInCard;
+    private boolean trackingSheet;
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        // Swipe up on the quick settings card closes the panel.
+        // Drag down on the top of the sheet expands it; drag up collapses, then closes.
+        float topZone = scroll.getTop() + sheet.getTranslationY();
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downY = ev.getY();
-                downInCard = ev.getY() < qsCard.getBottom() + content.getTranslationY();
+                trackingSheet = ev.getY() < topZone;
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (downInCard && downY - ev.getY() > dp(60)) {
-                    downInCard = false;
-                    MotionEvent cancel = MotionEvent.obtain(ev);
-                    cancel.setAction(MotionEvent.ACTION_CANCEL);
-                    super.dispatchTouchEvent(cancel);
-                    cancel.recycle();
-                    svc.closePanel();
+                if (!trackingSheet) break;
+                float dy = ev.getY() - downY;
+                if (dy > dp(50) && !expanded) {
+                    trackingSheet = false;
+                    cancel(ev);
+                    setExpanded(true);
+                    return true;
+                }
+                if (dy < -dp(50)) {
+                    trackingSheet = false;
+                    cancel(ev);
+                    if (expanded) setExpanded(false); else svc.closePanel();
                     return true;
                 }
                 break;
@@ -627,10 +846,23 @@ final class PanelView extends FrameLayout {
         return super.dispatchTouchEvent(ev);
     }
 
+    private void cancel(MotionEvent ev) {
+        MotionEvent c = MotionEvent.obtain(ev);
+        c.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(c);
+        c.recycle();
+    }
+
+    void expandNow() {
+        setExpanded(true);
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-            if (event.getAction() == KeyEvent.ACTION_UP) svc.closePanel();
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                if (expanded) setExpanded(false); else svc.closePanel();
+            }
             return true;
         }
         return super.dispatchKeyEvent(event);

@@ -51,18 +51,18 @@ final class Layouts {
         Key comma = ch(",", null);
         comma.longCode = LONG_SETTINGS;
         return new ArrayList<>(Arrays.asList(
-                fn(switchCode, switchLabel, 1.5f), comma, space(5), ch(".", "?"), fn(ENTER, "", 1.5f)));
+                fn(switchCode, switchLabel, 1.5f), comma, space(5), ch(".", null), fn(ENTER, "", 1.5f)));
     }
 
     static List<List<Key>> qwerty(boolean numberRow) {
         List<List<Key>> rows = new ArrayList<>();
         if (numberRow) rows.add(chars("1234567890", null));
-        rows.add(chars("qwertyuiop", numberRow ? "+×÷=/_<>[]" : "1234567890"));
-        List<Key> home = chars("asdfghjkl", "@#$%&-+()");
+        rows.add(chars("qwertyuiop", numberRow ? null : "1234567890"));
+        List<Key> home = chars("asdfghjkl", numberRow ? null : "@#$%&-+()");
         home.add(0, spacer(0.5f));
         home.add(spacer(0.5f));
         rows.add(home);
-        List<Key> bottom = chars("zxcvbnm", "*\"':;!?");
+        List<Key> bottom = chars("zxcvbnm", numberRow ? null : "*\"':;!?");
         bottom.add(0, fn(SHIFT, "", 1.5f));
         bottom.add(fn(DEL, "", 1.5f));
         rows.add(bottom);

@@ -35,7 +35,7 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
 
     private void loadPrefs() {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        numberRow = p.getBoolean("number_row", false);
+        numberRow = p.getBoolean("number_row", true);
         sound = p.getBoolean("sound", false);
         vibrate = p.getBoolean("vibrate", true);
         dark = p.getBoolean("dark", false);
@@ -249,6 +249,17 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
             case KeyboardView.TB_NUMBERS:
                 if (mode == 2) showLetters(); else showNumbers();
                 break;
+            case KeyboardView.TB_STICKER:
+                emojiPage = 2;
+                showEmoji();
+                break;
+            case KeyboardView.TB_GIF:
+                emojiPage = 3 % Layouts.emojiPages();
+                showEmoji();
+                break;
+            case KeyboardView.TB_VOICE:
+                startVoiceTyping();
+                break;
             case KeyboardView.TB_SETTINGS:
                 openSettings();
                 break;
@@ -257,6 +268,25 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
                 break;
             default:
                 break;
+        }
+    }
+
+    /** Switches to a voice input method (such as Google voice typing) if one is enabled. */
+    private void startVoiceTyping() {
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm == null) return;
+        for (android.view.inputmethod.InputMethodInfo info : imm.getEnabledInputMethodList()) {
+            for (int i = 0; i < info.getSubtypeCount(); i++) {
+                android.view.inputmethod.InputMethodSubtype st = info.getSubtypeAt(i);
+                if ("voice".equals(st.getMode())) {
+                    try {
+                        switchInputMethod(info.getId(), st);
+                    } catch (Exception ignored) {
+                    }
+                    return;
+                }
+            }
         }
     }
 

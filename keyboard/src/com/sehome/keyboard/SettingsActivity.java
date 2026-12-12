@@ -78,7 +78,7 @@ public class SettingsActivity extends Activity {
         list.addView(test);
 
         section("Options");
-        toggle("Number keys row", "number_row", false);
+        toggle("Number keys row", "number_row", true);
         toggle("Auto capitalise", "auto_cap", true);
         toggle("Double-tap space for full stop", "double_space", true);
         toggle("Vibrate on key press", "vibrate", true);
@@ -88,7 +88,7 @@ public class SettingsActivity extends Activity {
         TextView tips = new TextView(this);
         tips.setText("Tips: long-press a key for the symbol shown in its corner. Tap Shift twice for caps lock. "
                 + "Hold Delete to delete quickly. Long-press the comma key to open these settings. "
-                + "The smiley in the top bar opens emoji, and 123 opens the number pad.");
+                + "In the top bar: (T) opens the number pad, the smiley, sticker and GIF buttons open emoji, the mic switches to voice typing, and the arrow hides the keyboard.");
         tips.setTextSize(13);
         tips.setPadding(0, dp(20), 0, 0);
         list.addView(tips);

@@ -23,7 +23,7 @@ final class Glyph extends Drawable {
     Glyph(int type, int color) {
         this.type = type;
         stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeWidth(2f);
+        stroke.setStrokeWidth(1.6f);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
         fill.setStyle(Paint.Style.FILL);
@@ -78,10 +78,16 @@ final class Glyph extends Drawable {
                 c.drawPath(p, stroke);
                 break;
             case ROTATE:
-                c.drawArc(new RectF(4, 4, 20, 20), 300, 280, false, stroke);
-                p.moveTo(13, 1.5f); p.lineTo(19, 4.5f); p.lineTo(14, 9); p.close();
-                c.drawPath(p, fill);
-                c.drawRoundRect(new RectF(9.5f, 8.5f, 14.5f, 15.5f), 1, 1, fill);
+                // Phone tilted 45 degrees between two curved arrows (Samsung Experience style).
+                c.save();
+                c.rotate(45, 12, 12);
+                c.drawRoundRect(new RectF(9, 5.5f, 15, 18.5f), 1.2f, 1.2f, stroke);
+                c.restore();
+                c.drawArc(new RectF(2.5f, 2.5f, 21.5f, 21.5f), 200, 60, false, stroke);
+                c.drawArc(new RectF(2.5f, 2.5f, 21.5f, 21.5f), 20, 60, false, stroke);
+                p.moveTo(9.2f, 1.5f); p.lineTo(12.3f, 3.2f); p.lineTo(9.6f, 5.6f);
+                p.moveTo(14.8f, 22.5f); p.lineTo(11.7f, 20.8f); p.lineTo(14.4f, 18.4f);
+                c.drawPath(p, stroke);
                 break;
             case FLASH:
                 p.moveTo(6.5f, 2.5f); p.lineTo(17.5f, 2.5f); p.lineTo(15.5f, 9); p.lineTo(8.5f, 9); p.close();
@@ -121,13 +127,14 @@ final class Glyph extends Drawable {
                 c.drawCircle(12, 12, 9, stroke);
                 stroke.setStrokeWidth(2.6f);
                 c.drawLine(7.5f, 12, 16.5f, 12, stroke);
-                stroke.setStrokeWidth(2f);
+                stroke.setStrokeWidth(1.6f);
                 break;
             case POWER:
                 c.drawRoundRect(new RectF(7, 4.5f, 17, 21.5f), 1.5f, 1.5f, stroke);
-                c.drawRect(10, 2, 14, 4.5f, fill);
-                c.drawLine(12, 9.5f, 12, 16.5f, stroke);
-                c.drawLine(8.5f, 13, 15.5f, 13, stroke);
+                c.drawLine(10, 3, 14, 3, stroke);
+                c.drawArc(new RectF(9.3f, 10.3f, 14.7f, 15.7f), 300, 280, false, stroke);
+                p.moveTo(14.6f, 8.8f); p.lineTo(14.4f, 11.2f); p.lineTo(12.1f, 10.8f);
+                c.drawPath(p, stroke);
                 break;
             case GEAR:
                 c.drawCircle(12, 12, 6.3f, stroke);
@@ -205,9 +212,9 @@ final class Glyph extends Drawable {
     }
 
     private void speaker(Canvas c, Path p) {
-        p.moveTo(3, 9); p.lineTo(7, 9); p.lineTo(12, 4); p.lineTo(12, 20); p.lineTo(7, 15);
-        p.lineTo(3, 15); p.close();
-        c.drawPath(p, fill);
+        p.moveTo(3.5f, 9); p.lineTo(7, 9); p.lineTo(12, 4.5f); p.lineTo(12, 19.5f); p.lineTo(7, 15);
+        p.lineTo(3.5f, 15); p.close();
+        c.drawPath(p, stroke);
         p.reset();
     }
 

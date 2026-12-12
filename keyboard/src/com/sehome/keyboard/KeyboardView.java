@@ -23,7 +23,9 @@ final class KeyboardView extends View {
         void onToolbar(int button);
     }
 
-    static final int TB_EMOJI = 0, TB_SETTINGS = 1, TB_HIDE = 2, TB_NUMBERS = 3;
+    static final int TB_EMOJI = 0, TB_SETTINGS = 1, TB_HIDE = 2, TB_NUMBERS = 3, TB_STICKER = 4, TB_GIF = 5, TB_VOICE = 6;
+    /** Toolbar order, as on the Samsung Experience 9 keyboard. */
+    private static final int[] TOOLBAR = {TB_NUMBERS, TB_EMOJI, TB_STICKER, TB_GIF, TB_VOICE, TB_SETTINGS, TB_HIDE};
     static final int ENTER_RETURN = 0, ENTER_SEARCH = 1, ENTER_TEXT = 2;
 
     private final Listener listener;
@@ -64,10 +66,11 @@ final class KeyboardView extends View {
             bg = 0xFF1C1C1E; keyColor = 0xFF3A3A3D; fnColor = 0xFF2A2A2D; textColor = 0xFFF2F2F2;
             hintColor = 0xFF9A9A9E; shadowColor = 0x66000000; iconColor = 0xFFBDBDC2;
         } else {
-            bg = 0xFFE4E6EA; keyColor = 0xFFFFFFFF; fnColor = 0xFFCDD1D7; textColor = 0xFF1F1F1F;
-            hintColor = 0xFF8E8E93; shadowColor = 0x29000000; iconColor = 0xFF6B6B70;
+            // Measured from Samsung Experience 9 screen recordings.
+            bg = 0xFFDCDFE2; keyColor = 0xFFFFFFFF; fnColor = 0xFFEBECEE; textColor = 0xFF111111;
+            hintColor = 0xFF8E8E93; shadowColor = 0x1F000000; iconColor = 0xFF4A4A4A;
         }
-        accent = 0xFF3E91FF;
+        accent = 0xFF3A9AD9;
         invalidate();
     }
 
@@ -94,8 +97,9 @@ final class KeyboardView extends View {
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
         int w = MeasureSpec.getSize(wSpec);
-        toolbarH = 40 * dp;
-        int h = Math.round(toolbarH + 4 * 54 * dp + 6 * dp);
+        toolbarH = 46 * dp;
+        int rowsN = rows == null ? 5 : Math.max(4, rows.size());
+        int h = Math.round(toolbarH + Math.max(4 * 54, rowsN * 50) * dp + 4 * dp);
         setMeasuredDimension(w, h);
     }
 
@@ -107,8 +111,12 @@ final class KeyboardView extends View {
     private void layoutKeys() {
         if (rows == null || getWidth() == 0) return;
         float top = toolbarH;
-        float rowH = (getHeight() - toolbarH - 6 * dp) / rows.size();
+        // Samsung's number row is a little shorter than the letter rows.
+        boolean digitRow = rows.size() == 5 && !rows.get(0).isEmpty() && "1".equals(rows.get(0).get(0).label);
+        float firstW = digitRow ? 0.84f : 1f;
+        float rowH = (getHeight() - toolbarH - 4 * dp) / (rows.size() - 1 + firstW);
         float side = 3 * dp;
+        float y = top;
         float usable = getWidth() - 2 * side;
         for (int r = 0; r < rows.size(); r++) {
             List<Layouts.Key> row = rows.get(r);
@@ -118,11 +126,12 @@ final class KeyboardView extends View {
             float x = side;
             for (Layouts.Key k : row) {
                 k.x = x;
-                k.y = top + r * rowH;
+                k.y = y;
                 k.w = k.weight * unit;
-                k.h = rowH;
+                k.h = r == 0 ? rowH * firstW : rowH;
                 x += k.w;
             }
+            y += r == 0 ? rowH * firstW : rowH;
         }
     }
 
@@ -141,69 +150,131 @@ final class KeyboardView extends View {
         if (pressed != null && pressed.code == Layouts.CHAR && !pressed.isSpace()) drawPreview(c, pressed);
     }
 
+    private float toolbarSlot() {
+        return getWidth() / (float) TOOLBAR.length;
+    }
+
     private void drawToolbar(Canvas c) {
         float cy = toolbarH / 2f;
-        float s = 22 * dp;
-        drawSmiley(c, 26 * dp, cy, s, emojiMode ? accent : iconColor);
-        drawGear(c, 70 * dp, cy, s, iconColor);
-        textPaint.setColor(iconColor);
-        textPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        textPaint.setTextSize(14 * dp);
-        c.drawText("123", 114 * dp, cy + 5 * dp, textPaint);
-        drawChevronDown(c, getWidth() - 26 * dp, cy, s, iconColor);
+        float s = 24 * dp;
+        float slot = toolbarSlot();
+        for (int i = 0; i < TOOLBAR.length; i++) {
+            float cx = slot * i + slot / 2f;
+            int b = TOOLBAR[i];
+            int col = (b == TB_EMOJI && emojiMode) ? accent : (b == TB_HIDE ? 0xFF8A8A8E : iconColor);
+            switch (b) {
+                case TB_NUMBERS: drawTCircle(c, cx, cy, s, col); break;
+                case TB_EMOJI: drawSmiley(c, cx, cy, s, col); break;
+                case TB_STICKER: drawSticker(c, cx, cy, s, col); break;
+                case TB_GIF: drawGif(c, cx, cy, s, col); break;
+                case TB_VOICE: drawMic(c, cx, cy, s, col); break;
+                case TB_SETTINGS: drawGear(c, cx, cy, s, col); break;
+                default: drawChevronDown(c, cx, cy, s * 0.8f, col); break;
+            }
+            if (b == TB_NUMBERS) {
+                stroke(0xFFB9BCC0, 1 * dp);
+                c.drawLine(slot - 0.5f * dp, cy - 11 * dp, slot - 0.5f * dp, cy + 11 * dp, strokePaint);
+            }
+        }
     }
 
     private int toolbarButtonAt(float x) {
-        if (x < 48 * dp) return TB_EMOJI;
-        if (x < 92 * dp) return TB_SETTINGS;
-        if (x < 136 * dp) return TB_NUMBERS;
-        if (x > getWidth() - 52 * dp) return TB_HIDE;
-        return -1;
+        int i = (int) (x / toolbarSlot());
+        return i >= 0 && i < TOOLBAR.length ? TOOLBAR[i] : -1;
+    }
+
+    private void drawTCircle(Canvas c, float cx, float cy, float s, int color) {
+        float u = s / 24f;
+        stroke(color, 1.4f * dp);
+        c.drawArc(new RectF(cx - 9 * u, cy - 9 * u, cx + 9 * u, cy + 9 * u), 300, 290, false, strokePaint);
+        Path p = new Path();
+        p.moveTo(cx + 2 * u, cy - 9.8f * u); p.lineTo(cx + 5 * u, cy - 7.6f * u); p.lineTo(cx + 2.4f * u, cy - 5.3f * u);
+        c.drawPath(p, strokePaint);
+        c.drawLine(cx - 3.6f * u, cy - 4 * u, cx + 3.6f * u, cy - 4 * u, strokePaint);
+        c.drawLine(cx, cy - 4 * u, cx, cy + 5 * u, strokePaint);
+    }
+
+    private void drawSticker(Canvas c, float cx, float cy, float s, int color) {
+        float u = s / 24f;
+        stroke(color, 1.4f * dp);
+        Path p = new Path();
+        p.moveTo(cx - 8 * u, cy - 8 * u); p.lineTo(cx + 8 * u, cy - 8 * u); p.lineTo(cx + 8 * u, cy + 2 * u);
+        p.lineTo(cx + 2 * u, cy + 8 * u); p.lineTo(cx - 8 * u, cy + 8 * u); p.close();
+        c.drawPath(p, strokePaint);
+        Path f = new Path();
+        f.moveTo(cx + 8 * u, cy + 2 * u); f.lineTo(cx + 2 * u, cy + 2 * u); f.lineTo(cx + 2 * u, cy + 8 * u);
+        c.drawPath(f, strokePaint);
+        fillPaint.setColor(color);
+        c.drawCircle(cx - 3.3f * u, cy - 3 * u, 1.1f * u, fillPaint);
+        c.drawCircle(cx + 2.3f * u, cy - 3 * u, 1.1f * u, fillPaint);
+        c.drawArc(new RectF(cx - 4.5f * u, cy - 3 * u, cx + 2.5f * u, cy + 2.5f * u), 30, 120, false, strokePaint);
+    }
+
+    private void drawGif(Canvas c, float cx, float cy, float s, int color) {
+        float u = s / 24f;
+        stroke(color, 1.4f * dp);
+        c.drawRoundRect(new RectF(cx - 9 * u, cy - 7 * u, cx + 9 * u, cy + 6 * u), 2 * u, 2 * u, strokePaint);
+        textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        textPaint.setTextSize(7.5f * u);
+        textPaint.setColor(color);
+        c.drawText("GIF", cx, cy + 1.6f * u, textPaint);
+        Path p = new Path();
+        p.moveTo(cx + 4 * u, cy + 4 * u); p.lineTo(cx + 9 * u, cy + 7.5f * u); p.lineTo(cx + 4 * u, cy + 10 * u); p.close();
+        fillPaint.setColor(color);
+        c.drawPath(p, fillPaint);
+    }
+
+    private void drawMic(Canvas c, float cx, float cy, float s, int color) {
+        float u = s / 24f;
+        fillPaint.setColor(color);
+        c.drawRoundRect(new RectF(cx - 3.2f * u, cy - 10 * u, cx + 3.2f * u, cy + 3 * u), 3.2f * u, 3.2f * u, fillPaint);
+        stroke(color, 1.4f * dp);
+        c.drawArc(new RectF(cx - 6.5f * u, cy - 5 * u, cx + 6.5f * u, cy + 6.5f * u), 0, 180, false, strokePaint);
+        c.drawLine(cx, cy + 6.5f * u, cx, cy + 10 * u, strokePaint);
     }
 
     private void drawKey(Canvas c, Layouts.Key k) {
-        boolean fn = k.code < 0 && k.code != Layouts.ENTER || k.code == Layouts.ENTER;
+        boolean fn = k.code < 0;
         boolean isPressed = k == pressed;
-        float padX = 2.6f * dp, padY = 4 * dp;
+        float padX = 2.4f * dp, padY = 3.6f * dp;
         RectF r = new RectF(k.x + padX, k.y + padY, k.x + k.w - padX, k.y + k.h - padY);
-        float radius = 6 * dp;
+        float radius = 5.5f * dp;
 
         fillPaint.setColor(shadowColor);
         c.drawRoundRect(new RectF(r.left, r.top + 1.2f * dp, r.right, r.bottom + 1.2f * dp), radius, radius, fillPaint);
         int color = fn ? fnColor : keyColor;
-        if (k.code == Layouts.SHIFT && shift == 2) color = accent;
         if (isPressed) color = blend(color, 0xFF000000, 0.12f);
         fillPaint.setColor(color);
         c.drawRoundRect(r, radius, radius, fillPaint);
 
         float cx = r.centerX(), cy = r.centerY();
-        int fg = (k.code == Layouts.SHIFT && shift == 2) ? 0xFFFFFFFF : textColor;
+        int fg = textColor;
         switch (k.code) {
             case Layouts.SHIFT:
-                drawShift(c, cx, cy, 20 * dp, fg, shift > 0);
+                drawShift(c, cx, cy, 22 * dp, shift > 0 ? accent : iconColor, shift == 2);
                 return;
             case Layouts.DEL:
-                drawBackspace(c, cx, cy, 22 * dp, fg);
+                drawBackspace(c, cx, cy, 21 * dp, iconColor);
                 return;
             case Layouts.ENTER:
                 if (enterKind == ENTER_SEARCH) drawSearch(c, cx, cy, 20 * dp, fg);
                 else if (enterKind == ENTER_TEXT) label(c, enterText, cx, cy, 14, fg, true);
-                else drawReturn(c, cx, cy, 20 * dp, fg);
+                else drawReturn(c, cx, cy, 24 * dp, iconColor);
                 return;
             default:
                 break;
         }
         if (k.isSpace()) {
-            if (k.w > 3 * 30 * dp) label(c, spaceLabel, cx, cy, 12, hintColor, false);
+            if (k.w > 3 * 30 * dp) label(c, spaceLabel, cx, cy, 13, iconColor, false);
             return;
         }
         if (k.code < 0) {
-            label(c, k.label, cx, cy, 15, fg, true);
+            label(c, k.label, cx, cy, 17, fg, false);
             return;
         }
         String text = k.label;
         if (k.isLetter() && shift > 0) text = text.toUpperCase();
-        float size = emojiMode ? 24 : (k.label.length() > 1 ? 18 : 22);
+        float size = emojiMode ? 24 : (k.label.length() > 1 ? 18 : 21);
         label(c, text, cx, cy, size, fg, false);
         if (k.hint != null) {
             textPaint.setTypeface(Typeface.DEFAULT);
@@ -278,18 +349,18 @@ final class KeyboardView extends View {
     }
 
     private void drawReturn(Canvas c, float cx, float cy, float s, int color) {
-        float u = s / 20f;
-        stroke(color, 1.8f * dp);
+        float u = s / 24f;
+        stroke(color, 1.5f * dp);
         Path p = new Path();
-        p.moveTo(cx + 7 * u, cy - 7 * u);
-        p.lineTo(cx + 7 * u, cy + 2 * u);
-        p.lineTo(cx - 7 * u, cy + 2 * u);
+        p.moveTo(cx + 8 * u, cy - 6 * u);
+        p.lineTo(cx + 8 * u, cy + 2 * u);
+        p.lineTo(cx - 8 * u, cy + 2 * u);
         c.drawPath(p, strokePaint);
-        Path a = new Path();
-        a.moveTo(cx - 3 * u, cy - 2 * u);
-        a.lineTo(cx - 7 * u, cy + 2 * u);
-        a.lineTo(cx - 3 * u, cy + 6 * u);
-        c.drawPath(a, strokePaint);
+        Path h = new Path();
+        h.moveTo(cx - 3.5f * u, cy - 2.5f * u);
+        h.lineTo(cx - 8 * u, cy + 2 * u);
+        h.lineTo(cx - 3.5f * u, cy + 6.5f * u);
+        c.drawPath(h, strokePaint);
     }
 
     private void drawSearch(Canvas c, float cx, float cy, float s, int color) {
@@ -310,17 +381,19 @@ final class KeyboardView extends View {
     }
 
     private void drawGear(Canvas c, float cx, float cy, float s, int color) {
-        float u = s / 22f;
-        stroke(color, 1.7f * dp);
-        c.drawCircle(cx, cy, 6 * u, strokePaint);
-        c.drawCircle(cx, cy, 2.3f * u, strokePaint);
-        fillPaint.setColor(color);
-        for (int i = 0; i < 8; i++) {
-            c.save();
-            c.rotate(i * 45f, cx, cy);
-            c.drawRoundRect(new RectF(cx - 1.6f * u, cy - 9.6f * u, cx + 1.6f * u, cy - 5.6f * u), u, u, fillPaint);
-            c.restore();
+        float u = s / 24f;
+        stroke(color, 1.4f * dp);
+        Path p = new Path();
+        int teeth = 8;
+        for (int i = 0; i < teeth * 4; i++) {
+            double a = Math.PI * 2 * i / (teeth * 4) - Math.PI / 2;
+            float r = (i % 4 == 1 || i % 4 == 2) ? 10f * u : 7.6f * u;
+            float x = cx + (float) Math.cos(a) * r, yy = cy + (float) Math.sin(a) * r;
+            if (i == 0) p.moveTo(x, yy); else p.lineTo(x, yy);
         }
+        p.close();
+        c.drawPath(p, strokePaint);
+        c.drawCircle(cx, cy, 3.2f * u, strokePaint);
     }
 
     private void drawChevronDown(Canvas c, float cx, float cy, float s, int color) {
