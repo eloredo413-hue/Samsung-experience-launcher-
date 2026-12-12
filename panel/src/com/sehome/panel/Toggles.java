@@ -2,6 +2,7 @@ package com.sehome.panel;
 
 import android.app.NotificationManager;
 import android.bluetooth.BluetoothAdapter;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.hardware.camera2.CameraAccessException;
@@ -11,6 +12,7 @@ import android.location.LocationManager;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
+import android.nfc.NfcAdapter;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -21,8 +23,9 @@ import android.provider.Settings;
  */
 final class Toggles {
     static final int WIFI = 0, SOUND = 1, BLUETOOTH = 2, ROTATE = 3, FLASH = 4,
-            AIRPLANE = 5, DATA = 6, LOCATION = 7, DND = 8, POWER = 9;
-    static final int COUNT = 10;
+            AIRPLANE = 5, DATA = 6, LOCATION = 7, DND = 8, POWER = 9,
+            HOTSPOT = 10, NFC = 11, SYNC = 12, BLUELIGHT = 13, CAST = 14;
+    static final int COUNT = 15;
     /** Shown in the collapsed row (Samsung Experience order). */
     static final int[] FIRST_ROW = {WIFI, SOUND, BLUETOOTH, ROTATE, FLASH, AIRPLANE};
 
@@ -58,6 +61,11 @@ final class Toggles {
             case DATA: return "Mobile data";
             case LOCATION: return "Location";
             case DND: return "Do not disturb";
+            case HOTSPOT: return "Mobile Hotspot";
+            case NFC: return "NFC";
+            case SYNC: return "Sync";
+            case BLUELIGHT: return "Blue light filter";
+            case CAST: return "Smart View";
             default: return "Power saving";
         }
     }
@@ -76,6 +84,11 @@ final class Toggles {
             case DATA: return Glyph.DATA;
             case LOCATION: return Glyph.LOCATION;
             case DND: return Glyph.DND;
+            case HOTSPOT: return Glyph.HOTSPOT;
+            case NFC: return Glyph.NFC;
+            case SYNC: return Glyph.SYNC;
+            case BLUELIGHT: return Glyph.BLUELIGHT;
+            case CAST: return Glyph.CAST;
             default: return Glyph.POWER;
         }
     }
@@ -109,6 +122,17 @@ final class Toggles {
                     return Build.VERSION.SDK_INT >= 28 && lm.isLocationEnabled();
                 case DND:
                     return nm().getCurrentInterruptionFilter() > NotificationManager.INTERRUPTION_FILTER_ALL;
+                case HOTSPOT:
+                    return Settings.Global.getInt(ctx.getContentResolver(), "mobile_hotspot_on", 0) == 1;
+                case NFC:
+                    NfcAdapter na = NfcAdapter.getDefaultAdapter(ctx);
+                    return na != null && na.isEnabled();
+                case SYNC:
+                    return ContentResolver.getMasterSyncAutomatically();
+                case BLUELIGHT:
+                    return Settings.System.getInt(ctx.getContentResolver(), "blue_light_filter", 0) == 1;
+                case CAST:
+                    return false;
                 default:
                     return ((PowerManager) ctx.getSystemService(Context.POWER_SERVICE)).isPowerSaveMode();
             }
@@ -160,6 +184,9 @@ final class Toggles {
                     n.setInterruptionFilter(isOn(DND) ? NotificationManager.INTERRUPTION_FILTER_ALL
                             : NotificationManager.INTERRUPTION_FILTER_PRIORITY);
                     return null;
+                case SYNC:
+                    ContentResolver.setMasterSyncAutomatically(!ContentResolver.getMasterSyncAutomatically());
+                    return null;
                 default:
                     return settingsIntent(t);
             }
@@ -182,6 +209,14 @@ final class Toggles {
                         : new Intent(Settings.ACTION_DATA_ROAMING_SETTINGS);
             case LOCATION: return new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
             case DND: return new Intent("android.settings.ZEN_MODE_SETTINGS");
+            case HOTSPOT:
+                return new Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings");
+            case NFC:
+                return Build.VERSION.SDK_INT >= 29 ? new Intent(Settings.Panel.ACTION_NFC)
+                        : new Intent(Settings.ACTION_NFC_SETTINGS);
+            case SYNC: return new Intent(Settings.ACTION_SYNC_SETTINGS);
+            case BLUELIGHT: return new Intent(Settings.ACTION_DISPLAY_SETTINGS);
+            case CAST: return new Intent(Settings.ACTION_CAST_SETTINGS);
             default: return new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS);
         }
     }

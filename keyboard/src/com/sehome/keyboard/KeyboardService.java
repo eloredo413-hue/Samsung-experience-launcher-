@@ -1,0 +1,271 @@
+package com.sehome.keyboard;
+
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.inputmethodservice.InputMethodService;
+import android.media.AudioManager;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+
+/** Experience Keyboard: a Samsung Experience style keyboard. */
+public class KeyboardService extends InputMethodService implements KeyboardView.Listener {
+    static final String PREFS = "keyboard";
+
+    private KeyboardView view;
+    private int shift;
+    private long lastShiftTap;
+    private int mode; // 0 letters, 1 symbols, 2 numbers, 3 emoji
+    private int symPage, emojiPage;
+    private boolean numberRow, sound, vibrate, dark, autoCap = true, doubleSpace = true;
+    private boolean numericField, phoneField;
+
+    @Override
+    public View onCreateInputView() {
+        view = new KeyboardView(this, this);
+        loadPrefs();
+        showLetters();
+        return view;
+    }
+
+    private void loadPrefs() {
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        numberRow = p.getBoolean("number_row", false);
+        sound = p.getBoolean("sound", false);
+        vibrate = p.getBoolean("vibrate", true);
+        dark = p.getBoolean("dark", false);
+        autoCap = p.getBoolean("auto_cap", true);
+        doubleSpace = p.getBoolean("double_space", true);
+        if (view != null) view.setTheme(dark);
+    }
+
+    @Override
+    public void onStartInputView(EditorInfo info, boolean restarting) {
+        super.onStartInputView(info, restarting);
+        loadPrefs();
+        int cls = info.inputType & InputType.TYPE_MASK_CLASS;
+        numericField = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
+                || cls == InputType.TYPE_CLASS_DATETIME;
+        phoneField = cls == InputType.TYPE_CLASS_PHONE;
+        shift = 0;
+        if (numericField) showNumbers(); else showLetters();
+        updateEnter(info);
+        updateAutoCap();
+    }
+
+    private void updateEnter(EditorInfo info) {
+        if (view == null) return;
+        int action = info.imeOptions & EditorInfo.IME_MASK_ACTION;
+        boolean multiLine = (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+        if ((info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0 || multiLine) {
+            view.setEnter(KeyboardView.ENTER_RETURN, null);
+            return;
+        }
+        switch (action) {
+            case EditorInfo.IME_ACTION_SEARCH: view.setEnter(KeyboardView.ENTER_SEARCH, null); break;
+            case EditorInfo.IME_ACTION_GO: view.setEnter(KeyboardView.ENTER_TEXT, "Go"); break;
+            case EditorInfo.IME_ACTION_SEND: view.setEnter(KeyboardView.ENTER_TEXT, "Send"); break;
+            case EditorInfo.IME_ACTION_NEXT: view.setEnter(KeyboardView.ENTER_TEXT, "Next"); break;
+            case EditorInfo.IME_ACTION_DONE: view.setEnter(KeyboardView.ENTER_TEXT, "Done"); break;
+            default: view.setEnter(KeyboardView.ENTER_RETURN, null); break;
+        }
+    }
+
+    private void showLetters() {
+        mode = 0;
+        if (view != null) view.setRows(Layouts.qwerty(numberRow), false);
+    }
+
+    private void showSymbols() {
+        mode = 1;
+        if (view != null) view.setRows(Layouts.symbols(symPage), false);
+    }
+
+    private void showNumbers() {
+        mode = 2;
+        if (view != null) view.setRows(Layouts.numpad(phoneField), false);
+    }
+
+    private void showEmoji() {
+        mode = 3;
+        if (view != null) view.setRows(Layouts.emoji(emojiPage), true);
+    }
+
+    private void setShift(int s) {
+        shift = s;
+        if (view != null) view.setShift(s);
+    }
+
+    private void updateAutoCap() {
+        if (mode != 0 || shift == 2) return;
+        EditorInfo info = getCurrentInputEditorInfo();
+        InputConnection ic = getCurrentInputConnection();
+        int caps = 0;
+        if (autoCap && ic != null && info != null && (info.inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT) {
+            caps = ic.getCursorCapsMode(info.inputType);
+        }
+        setShift(caps != 0 ? 1 : 0);
+    }
+
+    @Override
+    public void onUpdateSelection(int os, int oe, int ns, int ne, int cs, int ce) {
+        super.onUpdateSelection(os, oe, ns, ne, cs, ce);
+        updateAutoCap();
+    }
+
+    private void feedback() {
+        if (vibrate && view != null) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        }
+        if (sound) {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am != null) am.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, -1);
+        }
+    }
+
+    // ------------------------------------------------------------ KeyboardView.Listener
+
+    @Override
+    public void onKey(Layouts.Key k) {
+        feedback();
+        InputConnection ic = getCurrentInputConnection();
+        switch (k.code) {
+            case Layouts.CHAR:
+                if (ic == null) return;
+                String t = k.text;
+                if (k.isLetter() && shift > 0) t = t.toUpperCase();
+                if (k.isSpace() && doubleSpace && mode == 0) {
+                    CharSequence before = ic.getTextBeforeCursor(2, 0);
+                    if (before != null && before.length() == 2 && before.charAt(1) == ' '
+                            && Character.isLetterOrDigit(before.charAt(0))) {
+                        ic.deleteSurroundingText(1, 0);
+                        t = ". ";
+                    }
+                }
+                ic.commitText(t, 1);
+                if (shift == 1) setShift(0);
+                updateAutoCap();
+                return;
+            case Layouts.ENTER:
+                enter(ic);
+                return;
+            case Layouts.SYM:
+                symPage = 0;
+                showSymbols();
+                return;
+            case Layouts.ABC:
+                if (numericField && mode == 3) showNumbers(); else showLetters();
+                updateAutoCap();
+                return;
+            case Layouts.SYM_PAGE:
+                symPage = 1 - symPage;
+                showSymbols();
+                return;
+            case Layouts.EMOJI_PREV:
+                emojiPage = (emojiPage + Layouts.emojiPages() - 1) % Layouts.emojiPages();
+                showEmoji();
+                return;
+            case Layouts.EMOJI_NEXT:
+                emojiPage = (emojiPage + 1) % Layouts.emojiPages();
+                showEmoji();
+                return;
+            default:
+                break;
+        }
+    }
+
+    private void enter(InputConnection ic) {
+        if (ic == null) return;
+        EditorInfo info = getCurrentInputEditorInfo();
+        int action = info == null ? EditorInfo.IME_ACTION_NONE : info.imeOptions & EditorInfo.IME_MASK_ACTION;
+        boolean multiLine = info != null && (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+        boolean noAction = info == null || (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
+        if (!multiLine && !noAction && action != EditorInfo.IME_ACTION_NONE
+                && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            ic.performEditorAction(action);
+        } else {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
+        }
+    }
+
+    @Override
+    public void onLongPress(Layouts.Key k) {
+        feedback();
+        if (k.longCode == Layouts.LONG_SETTINGS) {
+            openSettings();
+            return;
+        }
+        InputConnection ic = getCurrentInputConnection();
+        if (ic != null && k.hint != null) {
+            ic.commitText(k.hint, 1);
+            if (shift == 1) setShift(0);
+        }
+    }
+
+    @Override
+    public void onDelete() {
+        feedback();
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence sel = ic.getSelectedText(0);
+        if (!TextUtils.isEmpty(sel)) {
+            ic.commitText("", 1);
+        } else {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+        }
+        updateAutoCap();
+    }
+
+    @Override
+    public void onShift() {
+        feedback();
+        long now = SystemClock.uptimeMillis();
+        if (shift == 0) {
+            setShift(1);
+        } else if (shift == 1 && now - lastShiftTap < 350) {
+            setShift(2);
+        } else {
+            setShift(0);
+        }
+        lastShiftTap = now;
+    }
+
+    @Override
+    public void onToolbar(int button) {
+        feedback();
+        switch (button) {
+            case KeyboardView.TB_EMOJI:
+                if (mode == 3) {
+                    if (numericField) showNumbers(); else showLetters();
+                } else {
+                    showEmoji();
+                }
+                break;
+            case KeyboardView.TB_NUMBERS:
+                if (mode == 2) showLetters(); else showNumbers();
+                break;
+            case KeyboardView.TB_SETTINGS:
+                openSettings();
+                break;
+            case KeyboardView.TB_HIDE:
+                requestHideSelf(0);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void openSettings() {
+        Intent i = new Intent(this, SettingsActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+        } catch (Exception ignored) {
+        }
+    }
+}

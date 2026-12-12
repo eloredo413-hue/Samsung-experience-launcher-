@@ -63,3 +63,20 @@ One UI's real panel is part of SystemUI, which can't be replaced without root. I
 Build it with `panel/build.sh`, which writes `out/ExperiencePanel.apk`. It needs only Java; aapt2, the Android 10 SDK stubs and dx are downloaded into `tools/`. After installing, open **Experience Panel** and follow the four setup steps.
 
 Android 10 doesn't let apps switch some settings directly. **Mobile data**, **Airplane mode**, **Location** and **Power saving** open their system pages instead. Wi-Fi, Bluetooth, Sound, Flashlight, Auto rotate and Do not disturb switch directly.
+
+## Experience Keyboard (`keyboard/`)
+
+This is an original keyboard app in the Samsung Experience style:
+* white rounded keys on a light grey background, with darker grey function keys
+* the long-press symbol shown in each key's corner, and a pop-up preview of the key you press
+* a top bar with emoji, settings, a 123 number pad and a hide button
+* two symbol pages (1/2, 2/2), and number and phone pads for number fields
+* an Enter key that changes to Go, Search, Send, Next or Done to match the app
+* Shift and caps lock, auto-capitalise, double-space for a full stop, hold Delete to repeat
+* light and dark themes, plus an optional number row
+
+Build it with `./build-app.sh keyboard ExperienceKeyboard.apk`.
+
+## Navigation buttons (`navbar/`)
+
+`navbar/make_icons.py` draws Samsung Experience-style Recents, Home and Back buttons as 192 px PNGs, in white and in black. They're for **Good Lock → NavStar → Navigation buttons → Custom**, which is Samsung's own way to change the real nav bar's icons on One UI 2.5.

@@ -85,7 +85,7 @@ final class PanelView extends FrameLayout {
         qsCard.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(cardColor);
-        float r = dp(22);
+        float r = dp(6);
         bg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
         qsCard.setBackground(bg);
         qsCard.setElevation(dp(8));
@@ -110,6 +110,15 @@ final class PanelView extends FrameLayout {
             @Override public void onClick(View v) { PanelView.this.svc.launch(new Intent(Settings.ACTION_SETTINGS)); }
         });
         header.addView(gear, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        ImageView more = new ImageView(svc);
+        more.setImageDrawable(new Glyph(Glyph.MORE, subColor));
+        more.setPadding(dp(8), dp(8), dp(8), dp(8));
+        more.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                PanelView.this.svc.launch(new Intent(PanelView.this.svc, MainActivity.class));
+            }
+        });
+        header.addView(more, new LinearLayout.LayoutParams(dp(40), dp(40)));
         qsCard.addView(header);
 
         collapsedRow = new LinearLayout(svc);
@@ -123,7 +132,7 @@ final class PanelView extends FrameLayout {
         expandedGrid = new LinearLayout(svc);
         expandedGrid.setOrientation(LinearLayout.VERTICAL);
         expandedGrid.setVisibility(GONE);
-        for (int row = 0; row < 2; row++) {
+        for (int row = 0; row < 3; row++) {
             LinearLayout line = new LinearLayout(svc);
             line.setOrientation(LinearLayout.HORIZONTAL);
             line.setPadding(0, dp(8), 0, dp(4));
@@ -258,7 +267,38 @@ final class PanelView extends FrameLayout {
             @Override public void onStopTrackingTouch(SeekBar s) { }
         });
         row.addView(bar, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        final TextView auto = text(13, subColor, true);
+        auto.setText("Auto");
+        auto.setPadding(dp(12), dp(8), dp(4), dp(8));
+        updateAuto(auto);
+        auto.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!Settings.System.canWrite(svc)) {
+                    svc.launch(toggles.writeSettingsIntent());
+                    return;
+                }
+                try {
+                    Settings.System.putInt(svc.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            isAutoBrightness() ? Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                                    : Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
+                } catch (Exception ignored) {
+                }
+                updateAuto(auto);
+            }
+        });
+        row.addView(auto);
         return row;
+    }
+
+    private boolean isAutoBrightness() {
+        return Settings.System.getInt(svc.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE, 0)
+                == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC;
+    }
+
+    private void updateAuto(TextView auto) {
+        boolean on = isAutoBrightness();
+        auto.setTextColor(on ? ACCENT : subColor);
+        auto.setCompoundDrawablePadding(dp(4));
     }
 
     // ---------------------------------------------------------------- state
@@ -322,29 +362,32 @@ final class PanelView extends FrameLayout {
         LinearLayout bottom = new LinearLayout(svc);
         bottom.setOrientation(LinearLayout.HORIZONTAL);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
-        bottom.setPadding(dp(8), dp(4), dp(8), dp(4));
-        TextView settings = text(13, 0xEEFFFFFF, false);
-        settings.setText("Notification settings");
-        settings.setPadding(dp(4), dp(10), dp(4), dp(10));
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setColor(cardColor);
+        barBg.setCornerRadius(dp(8));
+        bottom.setBackground(barBg);
+        TextView settings = text(13, textColor, true);
+        settings.setText("NOTIFICATION SETTINGS");
+        settings.setGravity(Gravity.CENTER);
+        settings.setPadding(dp(8), dp(14), dp(8), dp(14));
         settings.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
                 svc.launch(new Intent("android.settings.NOTIFICATION_SETTINGS"));
             }
         });
-        bottom.addView(settings);
-        bottom.addView(new View(svc), new LinearLayout.LayoutParams(0, 1, 1));
+        bottom.addView(settings, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         if (anyClearable) {
-            TextView clear = text(14, textColor, true);
-            clear.setText("Clear");
-            clear.setPadding(dp(22), dp(8), dp(22), dp(8));
-            GradientDrawable pill = new GradientDrawable();
-            pill.setColor(cardColor);
-            pill.setCornerRadius(dp(20));
-            clear.setBackground(pill);
+            View divider = new View(svc);
+            divider.setBackgroundColor(subColor & 0x40FFFFFF);
+            bottom.addView(divider, new LinearLayout.LayoutParams(dp(1), dp(22)));
+            TextView clear = text(13, textColor, true);
+            clear.setText("CLEAR ALL");
+            clear.setGravity(Gravity.CENTER);
+            clear.setPadding(dp(8), dp(14), dp(8), dp(14));
             clear.setOnClickListener(new OnClickListener() {
                 @Override public void onClick(View v) { NotifService.dismissAll(); }
             });
-            bottom.addView(clear);
+            bottom.addView(clear, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         }
         notifList.addView(bottom);
     }
@@ -354,7 +397,7 @@ final class PanelView extends FrameLayout {
         c.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(cardColor);
-        bg.setCornerRadius(dp(18));
+        bg.setCornerRadius(dp(8));
         c.setBackground(bg);
         c.setElevation(dp(2));
         c.setPadding(dp(16), dp(12), dp(16), dp(12));

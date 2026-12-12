@@ -13,7 +13,8 @@ import android.graphics.drawable.Drawable;
 final class Glyph extends Drawable {
     static final int WIFI = 0, SOUND = 1, VIBRATE = 2, MUTE = 3, BLUETOOTH = 4, ROTATE = 5,
             FLASH = 6, DATA = 7, AIRPLANE = 8, LOCATION = 9, DND = 10, POWER = 11, GEAR = 12,
-            SUN = 13, EXPAND = 14, COLLAPSE = 15;
+            SUN = 13, EXPAND = 14, COLLAPSE = 15,
+            HOTSPOT = 16, NFC = 17, SYNC = 18, BLUELIGHT = 19, CAST = 20, MORE = 21;
 
     private int type;
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -154,6 +155,48 @@ final class Glyph extends Drawable {
             case COLLAPSE:
                 p.moveTo(6, 15); p.lineTo(12, 9); p.lineTo(18, 15);
                 c.drawPath(p, stroke);
+                break;
+            case HOTSPOT:
+                c.drawCircle(12, 12, 2, fill);
+                c.drawArc(new RectF(7, 7, 17, 17), 135, 90, false, stroke);
+                c.drawArc(new RectF(7, 7, 17, 17), -45, 90, false, stroke);
+                c.drawArc(new RectF(3, 3, 21, 21), 135, 90, false, stroke);
+                c.drawArc(new RectF(3, 3, 21, 21), -45, 90, false, stroke);
+                c.drawLine(12, 14, 12, 21, stroke);
+                break;
+            case NFC:
+                c.drawRoundRect(new RectF(4, 4, 20, 20), 3, 3, stroke);
+                p.moveTo(8.5f, 16); p.lineTo(8.5f, 8); p.lineTo(15.5f, 16); p.lineTo(15.5f, 8);
+                c.drawPath(p, stroke);
+                break;
+            case SYNC:
+                c.drawArc(new RectF(4.5f, 4.5f, 19.5f, 19.5f), 200, 140, false, stroke);
+                c.drawArc(new RectF(4.5f, 4.5f, 19.5f, 19.5f), 20, 140, false, stroke);
+                p.moveTo(19.5f, 4.5f); p.lineTo(19, 9.5f); p.lineTo(14.5f, 8);
+                p.moveTo(4.5f, 19.5f); p.lineTo(5, 14.5f); p.lineTo(9.5f, 16);
+                c.drawPath(p, stroke);
+                break;
+            case BLUELIGHT:
+                c.drawArc(new RectF(3, 7, 21, 25), 180, 180, false, stroke);
+                c.drawLine(2, 16, 22, 16, stroke);
+                for (int i = 0; i < 5; i++) {
+                    c.save();
+                    c.rotate(-60 + i * 30f, 12, 16);
+                    c.drawLine(12, 3.5f, 12, 5.5f, stroke);
+                    c.restore();
+                }
+                c.drawLine(6, 19.5f, 18, 19.5f, stroke);
+                break;
+            case CAST:
+                c.drawRoundRect(new RectF(3, 4, 21, 17), 1.5f, 1.5f, stroke);
+                c.drawLine(8, 20.5f, 16, 20.5f, stroke);
+                c.drawArc(new RectF(8.5f, 8, 15.5f, 15), 200, 140, false, stroke);
+                c.drawCircle(12, 13, 1.3f, fill);
+                break;
+            case MORE:
+                c.drawCircle(12, 5, 1.8f, fill);
+                c.drawCircle(12, 12, 1.8f, fill);
+                c.drawCircle(12, 19, 1.8f, fill);
                 break;
             default:
                 break;
