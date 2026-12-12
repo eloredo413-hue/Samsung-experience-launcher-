@@ -168,8 +168,7 @@ final class PanelView extends FrameLayout {
 
         // ---- expanded: 4 x 3 grid with pages
         grid = new PagedGrid();
-        grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setPadding(dp(14), 0, dp(14), 0);
+        buildPages();
         expandedCol.addView(grid);
         dots = new LinearLayout(svc);
         dots.setOrientation(LinearLayout.HORIZONTAL);
@@ -317,12 +316,44 @@ final class PanelView extends FrameLayout {
         return v;
     }
 
-    /** The 4-column toggle grid; swipe sideways to change page. */
-    private final class PagedGrid extends LinearLayout {
-        private float x0, y0;
+    /**
+     * The 4-column toggle grid. Pages sit side by side and follow the finger
+     * when swiped sideways, then glide to the nearest page (or the next one on a flick).
+     */
+    private final class PagedGrid extends ViewGroup {
+        private float x0, y0, scrollStart;
+        private VelocityTracker vt;
+        private ValueAnimator snap;
 
         PagedGrid() {
             super(svc);
+        }
+
+        @Override protected void onMeasure(int w, int h) {
+            int width = MeasureSpec.getSize(w);
+            int ws = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
+            int hs = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            int height = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View c = getChildAt(i);
+                c.measure(ws, hs);
+                height = Math.max(height, c.getMeasuredHeight());
+            }
+            setMeasuredDimension(width, height);
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int w = r - l;
+            for (int i = 0; i < getChildCount(); i++) {
+                View c = getChildAt(i);
+                c.layout(i * w, 0, (i + 1) * w, c.getMeasuredHeight());
+            }
+            if (snap == null && vt == null) scrollTo(page * w, 0);
+        }
+
+        private void track(MotionEvent ev) {
+            if (vt == null) vt = VelocityTracker.obtain();
+            vt.addMovement(ev);
         }
 
         @Override
@@ -331,10 +362,28 @@ final class PanelView extends FrameLayout {
                 case MotionEvent.ACTION_DOWN:
                     x0 = ev.getX();
                     y0 = ev.getY();
+                    if (vt != null) vt.recycle();
+                    vt = null;
+                    track(ev);
+                    if (snap != null) {
+                        // Catch the pages while they are still gliding.
+                        snap.cancel();
+                        snap = null;
+                        scrollStart = getScrollX();
+                        return true;
+                    }
+                    scrollStart = getScrollX();
                     return false;
                 case MotionEvent.ACTION_MOVE:
+                    track(ev);
                     float dx = ev.getX() - x0;
-                    return Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(ev.getY() - y0);
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(ev.getY() - y0)) {
+                        x0 = ev.getX();
+                        scrollStart = getScrollX();
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                        return true;
+                    }
+                    return false;
                 default:
                     return false;
             }
@@ -342,13 +391,56 @@ final class PanelView extends FrameLayout {
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
-                float dx = ev.getX() - x0;
-                int pages = pageCount();
-                if (dx < -dp(40) && page < pages - 1) showPage(page + 1);
-                else if (dx > dp(40) && page > 0) showPage(page - 1);
+            track(ev);
+            int w = Math.max(1, getWidth());
+            int max = (pageCount() - 1) * w;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE: {
+                    float x = scrollStart - (ev.getX() - x0);
+                    // Rubber-band past the first and last page.
+                    if (x < 0) x = x / 3f;
+                    else if (x > max) x = max + (x - max) / 3f;
+                    scrollTo(Math.round(x), 0);
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    float vx = 0;
+                    if (vt != null) {
+                        vt.computeCurrentVelocity(1000);
+                        vx = vt.getXVelocity();
+                        vt.recycle();
+                        vt = null;
+                    }
+                    int target = Math.round(getScrollX() / (float) w);
+                    if (Math.abs(vx) > dp(350)) {
+                        int from = (int) Math.floor(getScrollX() / (float) w);
+                        target = vx < 0 ? from + 1 : from;
+                    }
+                    snapTo(Math.max(0, Math.min(pageCount() - 1, target)));
+                    return true;
+                }
+                default:
+                    return true;
             }
-            return true;
+        }
+
+        void snapTo(final int p) {
+            if (snap != null) snap.cancel();
+            int w = Math.max(1, getWidth());
+            final int to = p * w;
+            if (p != page) setPage(p);
+            final ValueAnimator a = ValueAnimator.ofInt(getScrollX(), to);
+            a.setDuration(Math.max(140, Math.min(320, Math.abs(to - getScrollX()) / 3)));
+            a.setInterpolator(new DecelerateInterpolator(1.8f));
+            a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator v) { scrollTo((Integer) v.getAnimatedValue(), 0); }
+            });
+            a.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator x) { if (snap == a) snap = null; }
+            });
+            snap = a;
+            a.start();
         }
     }
 
@@ -356,22 +448,36 @@ final class PanelView extends FrameLayout {
         return (Toggles.GRID.length + PER_PAGE - 1) / PER_PAGE;
     }
 
-    private void showPage(int p) {
-        page = p;
-        // Rebuild the grid tiles for this page (collapsed-row tiles stay registered).
-        for (int i = tiles.size() - 1; i >= Toggles.FIRST_ROW.length; i--) tiles.remove(i);
-        grid.removeAllViews();
-        int start = p * PER_PAGE;
-        for (int row = 0; row < 3; row++) {
-            LinearLayout line = new LinearLayout(svc);
-            line.setOrientation(LinearLayout.HORIZONTAL);
-            for (int c = 0; c < 4; c++) {
-                int i = start + row * 4 + c;
-                View v = i < Toggles.GRID.length ? tile(Toggles.GRID[i], true) : new View(svc);
-                line.addView(v, new LinearLayout.LayoutParams(0, dp(116), 1));
+    /** Builds every page of the grid once; the pages sit side by side in {@link PagedGrid}. */
+    private void buildPages() {
+        for (int pg = 0; pg < pageCount(); pg++) {
+            LinearLayout pageView = new LinearLayout(svc);
+            pageView.setOrientation(LinearLayout.VERTICAL);
+            pageView.setPadding(dp(14), 0, dp(14), 0);
+            int start = pg * PER_PAGE;
+            for (int row = 0; row < 3; row++) {
+                LinearLayout line = new LinearLayout(svc);
+                line.setOrientation(LinearLayout.HORIZONTAL);
+                for (int c = 0; c < 4; c++) {
+                    int i = start + row * 4 + c;
+                    View v = i < Toggles.GRID.length ? tile(Toggles.GRID[i], true) : new View(svc);
+                    line.addView(v, new LinearLayout.LayoutParams(0, dp(116), 1));
+                }
+                pageView.addView(line);
             }
-            grid.addView(line);
+            grid.addView(pageView);
         }
+    }
+
+    private void showPage(int p) {
+        setPage(p);
+        if (grid.getWidth() > 0) grid.scrollTo(p * grid.getWidth(), 0);
+        refreshTiles();
+    }
+
+    /** Updates the page dots. */
+    private void setPage(int p) {
+        page = p;
         dots.removeAllViews();
         for (int i = 0; i < pageCount(); i++) {
             final boolean current = i == p;
@@ -570,7 +676,7 @@ final class PanelView extends FrameLayout {
     private void settle(boolean e) {
         expanded = e;
         if (e) {
-            if (expandedCol.getChildCount() > 0 && grid.getChildCount() == 0) showPage(page);
+            showPage(page);
             dots.setVisibility(pageCount() > 1 ? VISIBLE : GONE);
         } else {
             autoRow.setVisibility(GONE);
@@ -976,6 +1082,9 @@ final class PanelView extends FrameLayout {
                 break;
             case MotionEvent.ACTION_MOVE: {
                 float dx = x - downX, dy = y - downY;
+                if (touchMode == T_NONE && Math.abs(dx) > slop && Math.abs(dx) >= Math.abs(dy)) {
+                    touchMode = T_IGNORE;  // sideways: page swipe or notification dismiss
+                }
                 if (touchMode == T_NONE && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.2f) {
                     boolean inList = inside(scroll, x, y);
                     if (dy > 0 && progress < 1f && (!inList || !scroll.canScrollVertically(-1))) {

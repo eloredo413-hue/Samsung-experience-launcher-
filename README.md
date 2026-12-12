@@ -80,3 +80,26 @@ Build it with `./build-app.sh keyboard ExperienceKeyboard.apk`.
 ## Navigation buttons (`navbar/`)
 
 `navbar/make_icons.py` draws Samsung Experience-style Recents, Home and Back buttons as 192 px PNGs, in white and in black. They're for **Good Lock → NavStar → Navigation buttons → Custom**, which is Samsung's own way to change the real nav bar's icons on One UI 2.5.
+
+### Experience Nav Bar app (`navbar/app/`)
+
+An accessibility service that draws a Samsung Experience-style Recents · Home · Back bar at the bottom of the screen and presses the buttons with `performGlobalAction`. Long-press Home for the assistant and Recents for split screen. To use it, switch One UI to **Full screen gestures** with **Gesture hints** off so the system buttons are gone. The bar hides while the keyboard is open. Options: dark bar, Back on the left, slim bar, vibration.
+
+Build: `navbar/app/build.sh` → `out/ExperienceNavBar.apk`.
+
+## Other Samsung apps (`patch-app.sh`)
+
+```sh
+./patch-app.sh <samsung-app.apk> <new.package.name> [out.apk]
+# e.g. ./patch-app.sh gallery.apk com.sec.android.gallery3d.se out/SE-Gallery.apk
+```
+
+Samsung's own apps are system apps on the S9, so an older version can't replace them without root. `patch-app.sh` makes a copy that installs next to the One UI version (`compat/clone.py`):
+
+- gives the app a new package name and renames its content provider authorities and declared permissions, in the manifest, string resources and code;
+- points code that names its own package at the new one;
+- makes every `<uses-library>` optional and drops split-APK requirements;
+- routes Settings/ContentResolver/WallpaperManager calls through the same Android 10 safety wrappers as the Home app (`compat/inject.py --generic`);
+- adds a crash reporter (`compat/appcrash/*.java`, compiled to `compat/smali-app`) that shows the crash trace with a Share button.
+
+Apps that need Samsung's platform signature (Settings, SystemUI) or the phone's camera HAL (Camera) can't be made to work this way.

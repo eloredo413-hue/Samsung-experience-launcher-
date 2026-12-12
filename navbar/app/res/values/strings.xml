@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Experience Nav Bar</string>
+    <string name="acc_desc">Shows Samsung Experience style Recents, Home and Back buttons at the bottom of the screen and presses them for you. It checks which windows are open only to hide the bar while the keyboard is showing; it does not read what is on your screen.</string>
+</resources>

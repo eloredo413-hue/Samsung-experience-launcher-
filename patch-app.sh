@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Patch a Samsung Experience-era Samsung app so it installs and runs next to the
+# One UI version on a Galaxy with Android 10.
+#
+#   ./patch-app.sh <input.apk> <new.package.name> [output.apk]
+#
+# See compat/clone.py for what gets renamed. The crash reporter's smali in
+# compat/smali-app is generated from compat/appcrash/*.java.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+TOOLS="$HERE/tools"
+IN="$1"; NEWPKG="$2"
+OUT="${3:-$HERE/out/$NEWPKG.apk}"
+mkdir -p "$TOOLS" "$(dirname "$OUT")"
+[ -f "$TOOLS/apktool.jar" ] || curl -fsSL -o "$TOOLS/apktool.jar" \
+  https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar
+[ -f "$TOOLS/uber-apk-signer.jar" ] || curl -fsSL -o "$TOOLS/uber-apk-signer.jar" \
+  https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+D="$WORK/src"
+echo "[1/4] Decode"
+java -jar "$TOOLS/apktool.jar" d -q -f -o "$D" "$IN" 2>&1 | grep -v "^Picked up" || true
+
+# Our code goes into a dex of its own so the app's dex files stay under the method limit.
+n=2; while [ -d "$D/smali_classes$n" ]; do n=$((n+1)); done
+DEX="smali_classes$n"
+
+echo "[2/4] Rename package, add crash reporter and Android 10 compat wrappers"
+python3 -I "$HERE/compat/clone.py" "$D" "$NEWPKG" "$HERE/compat/smali-app" "$DEX"
+python3 -I "$HERE/compat/inject.py" "$D" --generic "$DEX"
+
+echo "[3/4] Build"
+java -jar "$TOOLS/apktool.jar" b -q -o "$WORK/unsigned.apk" "$D" 2>&1 | grep -v "^Picked up" || true
+[ -f "$WORK/unsigned.apk" ] || { echo "build failed"; exit 1; }
+
+echo "[4/4] Sign"
+java -jar "$TOOLS/uber-apk-signer.jar" -a "$WORK/unsigned.apk" -o "$WORK/signed" 2>&1 | grep -v "^Picked up" >/dev/null
+cp "$WORK"/signed/*.apk "$OUT"
+echo "Done: $OUT"

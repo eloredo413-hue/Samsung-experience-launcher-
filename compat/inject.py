@@ -9,7 +9,9 @@
    Samsung system content providers and ActivityManager.semForceStopPackage.
 2. Installs a crash reporter (sehome.compat.CrashHandler/CrashActivity).
 
-Usage: inject.py <decoded_dir>
+Usage: inject.py <decoded_dir>                     (the Home app)
+       inject.py <decoded_dir> --generic <smali_dir>  (any other app: only the
+       call-site rewriting; Safe.smali goes into <smali_dir>)
 """
 import os
 import re
@@ -17,6 +19,7 @@ import shutil
 import sys
 
 D = sys.argv[1]
+GENERIC = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == "--generic" else None
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAFE = "Lsehome/compat/Safe;"
 
@@ -277,6 +280,16 @@ for sub in sorted(os.listdir(D)):
         for fn in files:
             if fn.endswith(".smali"):
                 total += rewrite_file(os.path.join(root, fn))
+
+if GENERIC:
+    dest = os.path.join(D, GENERIC, "sehome/compat")
+    os.makedirs(dest, exist_ok=True)
+    with open(os.path.join(dest, "Safe.smali"), "w", encoding="utf-8") as f:
+        f.write(SAFE_HEADER)
+        for w in wrappers.values():
+            f.write(gen_wrapper(*w) + "\n")
+    print(f"      compat: rewrote {total} call sites through {len(wrappers)} safe wrappers")
+    sys.exit(0)
 
 dest = os.path.join(D, "smali_classes2/sehome/compat")
 os.makedirs(dest, exist_ok=True)

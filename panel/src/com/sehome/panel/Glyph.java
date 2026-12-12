@@ -23,7 +23,7 @@ final class Glyph extends Drawable {
     Glyph(int type, int color) {
         this.type = type;
         stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeWidth(1.6f);
+        stroke.setStrokeWidth(1.4f);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
         fill.setStyle(Paint.Style.FILL);
@@ -51,10 +51,11 @@ final class Glyph extends Drawable {
         Path p = new Path();
         switch (type) {
             case WIFI:
-                for (float r = 4.5f; r < 15; r += 4.5f) {
-                    c.drawArc(new RectF(12 - r, 20 - r, 12 + r, 20 + r), 225, 90, false, stroke);
+                // Samsung Experience: three thin arcs over a dot.
+                for (float r = 5f; r < 17; r += 5f) {
+                    c.drawArc(new RectF(12 - r, 20.5f - r, 12 + r, 20.5f + r), 223, 94, false, stroke);
                 }
-                c.drawCircle(12, 19.5f, 1.7f, fill);
+                c.drawCircle(12, 19.8f, 1.5f, fill);
                 break;
             case SOUND:
                 speaker(c, p);
@@ -90,16 +91,21 @@ final class Glyph extends Drawable {
                 c.drawPath(p, stroke);
                 break;
             case FLASH:
-                p.moveTo(6.5f, 2.5f); p.lineTo(17.5f, 2.5f); p.lineTo(15.5f, 9); p.lineTo(8.5f, 9); p.close();
+                // Torch with light rays above the head.
+                p.moveTo(7.5f, 7); p.lineTo(16.5f, 7); p.lineTo(16.5f, 8.5f); p.lineTo(14.5f, 11.5f);
+                p.lineTo(14.5f, 21); p.lineTo(9.5f, 21); p.lineTo(9.5f, 11.5f); p.lineTo(7.5f, 8.5f); p.close();
                 c.drawPath(p, stroke);
-                c.drawRoundRect(new RectF(8.5f, 9, 15.5f, 21.5f), 1.5f, 1.5f, stroke);
-                c.drawLine(12, 12.5f, 12, 15.5f, stroke);
+                c.drawLine(12, 14, 12, 16.5f, stroke);
+                c.drawLine(12, 1.8f, 12, 4.2f, stroke);
+                c.drawLine(6.6f, 3.2f, 7.9f, 5.1f, stroke);
+                c.drawLine(17.4f, 3.2f, 16.1f, 5.1f, stroke);
                 break;
             case DATA:
-                c.drawLine(8.5f, 20, 8.5f, 4.5f, stroke);
-                p.moveTo(5, 8); p.lineTo(8.5f, 4.5f); p.lineTo(12, 8);
-                c.drawLine(15.5f, 4, 15.5f, 19.5f, stroke);
-                p.moveTo(12, 16); p.lineTo(15.5f, 19.5f); p.lineTo(19, 16);
+                // Down arrow on the left, up arrow on the right, as on Samsung Experience.
+                c.drawLine(8.5f, 4, 8.5f, 19.5f, stroke);
+                p.moveTo(5, 16); p.lineTo(8.5f, 19.5f); p.lineTo(12, 16);
+                c.drawLine(15.5f, 20, 15.5f, 4.5f, stroke);
+                p.moveTo(12, 8); p.lineTo(15.5f, 4.5f); p.lineTo(19, 8);
                 c.drawPath(p, stroke);
                 break;
             case AIRPLANE:
@@ -114,20 +120,19 @@ final class Glyph extends Drawable {
                 c.drawPath(p, fill);
                 break;
             case LOCATION:
-                p.setFillType(Path.FillType.EVEN_ODD);
-                p.moveTo(12, 22);
-                p.cubicTo(8, 17.5f, 5, 13.5f, 5, 9.5f);
-                p.arcTo(new RectF(5, 2.5f, 19, 16.5f), 180, 180, false);
-                p.cubicTo(19, 13.5f, 16, 17.5f, 12, 22);
+                p.moveTo(12, 21.5f);
+                p.cubicTo(8.5f, 17.5f, 5.5f, 13.5f, 5.5f, 9.5f);
+                p.arcTo(new RectF(5.5f, 3, 18.5f, 16), 180, 180, false);
+                p.cubicTo(18.5f, 13.5f, 15.5f, 17.5f, 12, 21.5f);
                 p.close();
-                p.addCircle(12, 9.5f, 2.6f, Path.Direction.CCW);
-                c.drawPath(p, fill);
+                c.drawPath(p, stroke);
+                c.drawCircle(12, 9.5f, 2.4f, stroke);
                 break;
             case DND:
                 c.drawCircle(12, 12, 9, stroke);
                 stroke.setStrokeWidth(2.6f);
                 c.drawLine(7.5f, 12, 16.5f, 12, stroke);
-                stroke.setStrokeWidth(1.6f);
+                stroke.setStrokeWidth(1.4f);
                 break;
             case POWER:
                 c.drawRoundRect(new RectF(7, 4.5f, 17, 21.5f), 1.5f, 1.5f, stroke);
@@ -164,12 +169,15 @@ final class Glyph extends Drawable {
                 c.drawPath(p, stroke);
                 break;
             case HOTSPOT:
-                c.drawCircle(12, 12, 2, fill);
-                c.drawArc(new RectF(7, 7, 17, 17), 135, 90, false, stroke);
-                c.drawArc(new RectF(7, 7, 17, 17), -45, 90, false, stroke);
-                c.drawArc(new RectF(3, 3, 21, 21), 135, 90, false, stroke);
-                c.drawArc(new RectF(3, 3, 21, 21), -45, 90, false, stroke);
-                c.drawLine(12, 14, 12, 21, stroke);
+                // A phone outline sending a signal from its top corner.
+                p.moveTo(13, 3); p.lineTo(7.5f, 3);
+                p.quadTo(6, 3, 6, 4.5f); p.lineTo(6, 19.5f);
+                p.quadTo(6, 21, 7.5f, 21); p.lineTo(16.5f, 21);
+                p.quadTo(18, 21, 18, 19.5f); p.lineTo(18, 10);
+                c.drawPath(p, stroke);
+                c.drawCircle(16, 5, 1.1f, fill);
+                c.drawArc(new RectF(12.5f, 1.5f, 19.5f, 8.5f), 270, 90, false, stroke);
+                c.drawArc(new RectF(10.5f, -0.5f, 21.5f, 10.5f), 270, 90, false, stroke);
                 break;
             case NFC:
                 c.drawRoundRect(new RectF(4, 4, 20, 20), 3, 3, stroke);
@@ -184,15 +192,13 @@ final class Glyph extends Drawable {
                 c.drawPath(p, stroke);
                 break;
             case BLUELIGHT:
-                c.drawArc(new RectF(3, 7, 21, 25), 180, 180, false, stroke);
-                c.drawLine(2, 16, 22, 16, stroke);
-                for (int i = 0; i < 5; i++) {
-                    c.save();
-                    c.rotate(-60 + i * 30f, 12, 16);
-                    c.drawLine(12, 3.5f, 12, 5.5f, stroke);
-                    c.restore();
-                }
-                c.drawLine(6, 19.5f, 18, 19.5f, stroke);
+                // A "B" in a rounded square, as on Samsung Experience 9.
+                c.drawRoundRect(new RectF(5, 3, 19, 21), 1.5f, 1.5f, stroke);
+                p.moveTo(10, 8); p.lineTo(10, 16); p.lineTo(13, 16);
+                p.cubicTo(15.5f, 16, 15.5f, 12, 13, 12); p.lineTo(10, 12);
+                p.moveTo(10, 8); p.lineTo(12.6f, 8);
+                p.cubicTo(14.8f, 8, 14.8f, 12, 12.6f, 12);
+                c.drawPath(p, stroke);
                 break;
             case CAST:
                 c.drawRoundRect(new RectF(3, 4, 21, 17), 1.5f, 1.5f, stroke);
