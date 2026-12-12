@@ -51,6 +51,8 @@ ALWAYS_TARGETS = [
     ("Landroid/telephony/SubscriptionManager;", r"[\w$]+", True),
     ("Landroid/telephony/TelephonyManager;", r"[\w$]+", False),
     ("Landroid/os/Build;", r"getSerial", True),
+    # Samsung's IMS (VoLTE/RCS) service only answers Samsung-signed apps.
+    ("Lcom/sec/ims/ImsManager;", r"(?!<init>)[\w$]+", False),
 ]
 
 INVOKE_RE = re.compile(
