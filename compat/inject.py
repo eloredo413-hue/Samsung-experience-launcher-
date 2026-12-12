@@ -31,6 +31,10 @@ TARGETS = [
      r"openAssetFileDescriptor|acquireContentProviderClient|"
      r"acquireUnstableContentProviderClient", False),
     ("Landroid/app/ActivityManager;", r"semForceStopPackage", False),
+    # Reading the wallpaper needs READ_EXTERNAL_STORAGE for non-system apps.
+    ("Landroid/app/WallpaperManager;",
+     r"getDrawable|peekDrawable|getFastDrawable|peekFastDrawable|"
+     r"getWallpaperFile|getBitmap", False),
 ]
 
 INVOKE_RE = re.compile(
@@ -129,6 +133,47 @@ SAFE_HEADER = """.class public final Lsehome/compat/Safe;
     return-void
 .end method
 
+# Ask for storage access (needed to read the wallpaper) when Home opens.
+.method public static requestStorage(Landroid/app/Activity;)V
+    .locals 3
+    :try_start_0
+    const-string v0, "android.permission.READ_EXTERNAL_STORAGE"
+    invoke-virtual {p0, v0}, Landroid/content/Context;->checkSelfPermission(Ljava/lang/String;)I
+    move-result v1
+    if-eqz v1, :done
+    const/4 v1, 0x2
+    new-array v1, v1, [Ljava/lang/String;
+    const/4 v2, 0x0
+    aput-object v0, v1, v2
+    const-string v0, "android.permission.WRITE_EXTERNAL_STORAGE"
+    const/4 v2, 0x1
+    aput-object v0, v1, v2
+    const/16 v0, 0x5e1
+    invoke-virtual {p0, v1, v0}, Landroid/app/Activity;->requestPermissions([Ljava/lang/String;I)V
+    :try_end_0
+    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :done
+    :done
+    return-void
+.end method
+
+# Once storage is granted, restart Home so wallpaper colours are recomputed.
+.method public static onPermissionResult(Landroid/app/Activity;I[I)V
+    .locals 1
+    const/16 v0, 0x5e1
+    if-ne p1, v0, :done
+    if-eqz p2, :done
+    array-length v0, p2
+    if-eqz v0, :done
+    const/4 v0, 0x0
+    aget v0, p2, v0
+    if-nez v0, :done
+    invoke-static {}, Landroid/os/Process;->myPid()I
+    move-result v0
+    invoke-static {v0}, Landroid/os/Process;->killProcess(I)V
+    :done
+    return-void
+.end method
+
 .method public static isCrashProcess()Z
     .locals 2
     :try_start_0
@@ -174,6 +219,18 @@ def patch_application():
     open(path, "w", encoding="utf-8").write(s)
 
 
+def patch_launcher_activity():
+    path = os.path.join(D, "smali/com/android/launcher3/infra/activity/Launcher.smali")
+    s = open(path, encoding="utf-8").read()
+    sup = "invoke-super {p0, p1}, Lcom/android/launcher3/framework/view/context/QuickStepContext;->onCreate(Landroid/os/Bundle;)V\n"
+    assert s.count(sup) == 1
+    s = s.replace(sup, sup + "\n    invoke-static {p0}, Lsehome/compat/Safe;->requestStorage(Landroid/app/Activity;)V\n")
+    head = ".method public onRequestPermissionsResult(I[Ljava/lang/String;[I)V\n    .locals 0\n"
+    assert s.count(head) == 1
+    s = s.replace(head, head + "\n    invoke-static {p0, p1, p3}, Lsehome/compat/Safe;->onPermissionResult(Landroid/app/Activity;I[I)V\n")
+    open(path, "w", encoding="utf-8").write(s)
+
+
 def patch_manifest():
     path = os.path.join(D, "AndroidManifest.xml")
     s = open(path, encoding="utf-8").read()
@@ -205,5 +262,6 @@ with open(os.path.join(dest, "Safe.smali"), "w", encoding="utf-8") as f:
         f.write(gen_wrapper(*w) + "\n")
 
 patch_application()
+patch_launcher_activity()
 patch_manifest()
 print(f"      compat: rewrote {total} call sites through {len(wrappers)} safe wrappers; crash reporter installed")
