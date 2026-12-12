@@ -29,7 +29,9 @@ TARGET_SDK="${TARGET_SDK:-28}"
 
 echo "[1/4] Resources"
 "$TOOLS/aapt2_64" compile --dir "$HERE/res" -o "$B/res.zip"
-"$TOOLS/aapt2_64" link -o "$B/base.apk" -I "$AJ" --manifest "$HERE/AndroidManifest.xml" \
+ASSETS=""
+[ -d "$HERE/assets" ] && ASSETS="-A $HERE/assets"
+"$TOOLS/aapt2_64" link -o "$B/base.apk" -I "$AJ" --manifest "$HERE/AndroidManifest.xml" $ASSETS \
   --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" --java "$B/gen" "$B/res.zip"
 
 echo "[2/4] Java"
