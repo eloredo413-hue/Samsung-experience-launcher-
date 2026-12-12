@@ -14,6 +14,8 @@ or any code decompiled from it.
 |---|---|
 | App Cloner 1.5.3 injected **AndHook**, a 2018 native ART hooking library, plus a `DefaultProvider` that starts it before the app. Hooks of this kind patch ART internals that changed in Android 10, which typically crashes the app at start. | Removes the provider, receiver and activity entries, the App Cloner metadata, the `com.applisto.*` and `andhook.*` code, and the native `libAK`, `libAKCompat` and `libappcloner` libraries. The launcher's own code never referenced them. |
 | Encrypted `cloneSettings.json` was used only by App Cloner. | Removed. |
+| Samsung's launcher writes protected system settings, reads Samsung-only content providers and force-stops apps. On Android 10 a normal app that tries this is killed with a `SecurityException`. | `compat/inject.py` routes those 164 call sites through generated wrappers (`sehome.compat.Safe`). Each wrapper catches the error, logs it under the tag `SEHomeCompat`, and returns a neutral value. |
+| A crash can't be diagnosed without a PC. | A built-in crash reporter shows the error on screen with **Share crash report** and **Switch Home app** buttons. It also saves the report to `Android/data/com.sec.android.app.launches/files/crash.txt`. |
 | The clone was signed with v1 only and the public AOSP test key. | Rebuilt, zipaligned, and signed with v2 and v3 signatures using a fresh debug key. |
 
 These are kept as they were:
@@ -42,7 +44,7 @@ The APK is no longer signed by Samsung and is installed as a user app, not as a 
 
 * **Recents and gesture navigation stay with One UI Home.** Android 10 hands recents only to the system launcher. With full-screen gestures enabled, One UI 2.5 may also refuse a third-party home app or fall back to buttons.
 * **Samsung-only permissions are not granted.** These include `WRITE_SECURE_SETTINGS`, `BIND_APPWIDGET`, `INTERACT_ACROSS_USERS`, `FORCE_STOP_PACKAGES`, Smart Switch/Samsung Cloud backup, Secure Folder and Bixby Home hooks. Features that need them may be greyed out or do nothing. Android asks you to allow widgets the first time you add one.
-* This is a 2018 Android 9 beta build. Some Samsung framework (`sem*`) calls may have changed in One UI 2.5. If it crashes, run `adb logcat -b crash` and open an issue with the stack trace.
+* This is a 2018 Android 9 beta build. Some Samsung framework (`sem*`) calls may have changed in One UI 2.5. If it still crashes, use **Share crash report** on the crash screen, or run `adb logcat -b crash`.
 
 Optional: `adb shell pm grant com.sec.android.app.launches android.permission.WRITE_SECURE_SETTINGS`
 lets the settings that use it work, because it is a development permission that adb can grant.

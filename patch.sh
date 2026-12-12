@@ -56,6 +56,9 @@ if grep -rqE 'Lcom/applisto|Landhook' "$D"/smali*; then
   echo "Remaining references to App Cloner code; aborting"; exit 1
 fi
 
+echo "      Injecting Android 10 compatibility layer + crash reporter"
+python3 -I "$HERE/compat/inject.py" "$D"
+
 echo "[3/5] Rebuilding"
 java -jar "$TOOLS/apktool.jar" b -o "$WORK/unsigned.apk" "$D" >/dev/null
 
