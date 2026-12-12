@@ -95,6 +95,16 @@ public class NavBarView extends View {
         invalidate();
     }
 
+    private float dim;
+
+    /** Darkens the bar along with the notification panel's dim. */
+    void setDim(float a) {
+        if (a != dim) {
+            dim = a;
+            invalidate();
+        }
+    }
+
     void setTheme(boolean dark) {
         darkTheme = dark;
         bg = dark ? 0xFF000000 : 0xFFF8F8F8;
@@ -119,6 +129,11 @@ public class NavBarView extends View {
             press = 0x40FFFFFF;
         } else {
             c.drawColor(bg);
+        }
+        if (dim > 0f) {
+            // Same black as the panel's dim (0x8C at full), and the buttons fade to white.
+            c.drawColor(((int) (dim * 0x8C) << 24));
+            iconColor = blend(iconColor, 0xFFFFFFFF, dim);
         }
         // Button centres measured from a Galaxy S8 screenshot: 22.5%, 50% and 77.5% along the bar.
         float length = vertical ? getHeight() : getWidth();
@@ -236,5 +251,12 @@ public class NavBarView extends View {
                 invalidate();
             }
         });
+    }
+
+    private static int blend(int a, int b, float t) {
+        int r = (int) (((a >> 16) & 0xFF) + (((b >> 16) & 0xFF) - ((a >> 16) & 0xFF)) * t);
+        int g = (int) (((a >> 8) & 0xFF) + (((b >> 8) & 0xFF) - ((a >> 8) & 0xFF)) * t);
+        int bl = (int) ((a & 0xFF) + ((b & 0xFF) - (a & 0xFF)) * t);
+        return 0xFF000000 | (r << 16) | (g << 8) | bl;
     }
 }

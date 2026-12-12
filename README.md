@@ -49,6 +49,24 @@ The APK is no longer signed by Samsung and is installed as a user app, not as a 
 Optional: `adb shell pm grant com.sec.android.app.launches android.permission.WRITE_SECURE_SETTINGS`
 lets the settings that use it work, because it is a development permission that adb can grant.
 
+## Samsung Experience, all in one (`experience/`)
+
+`./build-app.sh experience SamsungExperience.apk` builds one app with the
+notification panel, the navigation buttons, the keyboard, the Samsung Experience 9
+Recents screen and its shutdown prompt. It uses the sources of `panel/`,
+`navbar/app/` and `keyboard/` (listed in `experience/sources`) and one
+accessibility service for everything. Uninstall the separate Panel, Nav Bar and
+Keyboard apps first; the app's home screen offers to.
+
+- The nav bar darkens with the panel's dim when the panel is pulled down.
+- Recents: cards stacked as on Samsung Experience 9, swipe sideways or tap X to
+  close, CLOSE ALL, the split-screen button, and ⋮ for One UI's own Recents. Android
+  10 does not give other apps task screenshots or the system's recent list, so the
+  cards show app icons and the list is built from the apps the service sees open.
+- Shutdown prompt: shown over One UI's power menu (hold the side key). Tap, then
+  tap again to confirm; the app then presses One UI's own Power off / Restart
+  button, because only the system can turn the phone off. English menus only.
+
 ## Experience Panel (`panel/`)
 
 This is a separate, original app. It shows a Samsung Experience-style notification panel when you swipe down from the top of the screen:

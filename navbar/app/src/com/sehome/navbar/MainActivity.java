@@ -78,13 +78,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        status.setText(NavService.instance != null ? "The bar is on." : "The bar is off.");
-        preview.apply(NavService.prefs(this));
+        status.setText(NavController.instance != null ? "The bar is on." : "The bar is off.");
+        preview.apply(NavController.prefs(this));
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
-        if (NavService.instance != null) NavService.instance.refresh();
+        if (NavController.instance != null) NavController.instance.refresh();
     }
 
     private TextView text(String s, float sp, boolean bold) {
@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
     }
 
     private void option(String label, final String key, boolean def) {
-        final SharedPreferences p = NavService.prefs(this);
+        final SharedPreferences p = NavController.prefs(this);
         CheckBox cb = new CheckBox(this);
         cb.setText(label);
         cb.setTextSize(15);

@@ -30,9 +30,14 @@ echo "[1/4] Resources"
   --min-sdk-version 26 --target-sdk-version 28 --java "$B/gen" "$B/res.zip"
 
 echo "[2/4] Java"
+# An app can pull in other apps' sources: one directory per line in <app dir>/sources.
+EXTRA=""
+if [ -f "$HERE/sources" ]; then
+  while read -r d; do [ -n "$d" ] && EXTRA="$EXTRA $HERE/$d"; done < "$HERE/sources"
+fi
 mkdir -p "$B/classes"
 javac -nowarn -source 8 -target 8 -bootclasspath "$AJ" -classpath "$AJ" -d "$B/classes" \
-  $(find "$HERE/src" "$B/gen" -name '*.java') 2>&1 | grep -v -E 'bootstrap|options|^warning|^1 warning|^3 warnings' || true
+  $(find "$HERE/src" "$B/gen" $EXTRA -name '*.java') 2>&1 | grep -v -E 'bootstrap|options|^warning|^1 warning|^3 warnings' || true
 [ -n "$(find "$B/classes" -name '*.class')" ] || { echo "javac failed"; exit 1; }
 
 echo "[3/4] Dex"

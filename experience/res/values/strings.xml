@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Samsung Experience</string>
+    <string name="keyboard_name">Experience Keyboard</string>
+    <string name="subtype_en_us">English (US)</string>
+    <string name="acc_desc">Shows the Samsung Experience notification panel, navigation buttons, Recents screen and shutdown prompt. It notes which app comes to the front (for Recents and the button colours), and when the power menu opens it finds One UI\'s Power off, Restart and Emergency mode buttons so it can press them for you. It does not read anything else on your screen.</string>
+</resources>

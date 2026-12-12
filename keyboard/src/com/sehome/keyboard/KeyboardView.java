@@ -143,7 +143,7 @@ final class KeyboardView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        c.drawColor(emojiMode && !dark ? 0xFFF6F6F6 : bg);
+        c.drawColor(emojiMode && !dark ? 0xFFFFFFFF : bg);
         if (toolbarH > 0) drawToolbar(c);
         if (rows == null) return;
         if (emojiMode) drawEmojiDots(c);

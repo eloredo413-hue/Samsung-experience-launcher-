@@ -228,8 +228,15 @@ public class PanelService extends AccessibilityService
         if (p == null) return;
         panel = null;
         p.animateOut(new Runnable() {
-            @Override public void run() { removeQuietly(p); }
+            @Override public void run() {
+                removeQuietly(p);
+                onPanelDim(0f);
+            }
         });
+    }
+
+    /** How dark the screen behind the panel is (0..1). The combined app darkens its nav bar to match. */
+    protected void onPanelDim(float amount) {
     }
 
     void launch(Intent i) {

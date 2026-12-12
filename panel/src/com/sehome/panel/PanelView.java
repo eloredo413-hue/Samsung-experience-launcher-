@@ -1058,7 +1058,9 @@ final class PanelView extends FrameLayout {
         }
         sheet.invalidateOutline();
         float fh = Math.max(1, h);
-        dim.setAlpha(h == 0 ? 0f : Math.max(0f, Math.min(1f, 1f + slide / fh)));
+        float d = h == 0 ? 0f : Math.max(0f, Math.min(1f, 1f + slide / fh));
+        dim.setAlpha(d);
+        svc.onPanelDim(d);
     }
 
     private void animateSlide(float to, long ms, android.animation.TimeInterpolator interp, final Runnable end) {

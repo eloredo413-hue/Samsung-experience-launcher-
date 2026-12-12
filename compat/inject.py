@@ -43,6 +43,16 @@ TARGETS = [
      r"getWallpaperFile|getBitmap", False),
 ]
 
+# Applied even with --light: phone-state and device-identifier calls that need
+# READ_PHONE_STATE / READ_PRIVILEGED_PHONE_STATE, which only Samsung's own
+# signed system apps hold on Android 10. Each returns null / 0 when refused.
+ALWAYS_TARGETS = [
+    ("Landroid/telephony/SubscriptionManager;", r"[\w$]+", False),
+    ("Landroid/telephony/SubscriptionManager;", r"[\w$]+", True),
+    ("Landroid/telephony/TelephonyManager;", r"[\w$]+", False),
+    ("Landroid/os/Build;", r"getSerial", True),
+]
+
 INVOKE_RE = re.compile(
     r"^(\s*)invoke-(virtual|static)(/range)?\s+\{([^}]*)\},\s+"
     r"(L[^;]+;)->([\w$<>]+)\(([^)]*)\)(\S+)\s*$")
@@ -114,6 +124,10 @@ def wrapper_name(owner, method, params, ret, static):
 
 
 def matches(owner, method, static):
+    if GENERIC and method != "<init>":
+        for o, m, s in ALWAYS_TARGETS:
+            if owner == o and s == static and re.fullmatch(m, method):
+                return True
     if LIGHT:
         return False
     for o, m, s in TARGETS:
@@ -155,7 +169,8 @@ def gen_wrapper(name, owner, method, params, ret, static):
     out = [f".method public static {name}({wparams}){ret}",
            "    .locals 2",
            "    :try_start_0",
-           f"    invoke-{kind}/range {{p0 .. p{nregs - 1}}}, {owner}->{method}({params}){ret}"]
+           (f"    invoke-{kind}/range {{p0 .. p{nregs - 1}}}, {owner}->{method}({params}){ret}" if nregs
+            else f"    invoke-{kind} {{}}, {owner}->{method}({params}){ret}")]
     if ret == "V":
         out.append("    return-void")
     elif ret in ("J", "D"):
@@ -175,6 +190,8 @@ def gen_wrapper(name, owner, method, params, ret, static):
         out.append("    return-void")
     elif ret in ("J", "D"):
         out += ["    const-wide/16 v0, 0x0", "    return-wide v0"]
+    elif owner == "Landroid/os/Build;" and method == "getSerial":
+        out += ["    const-string v0, \"unknown\"", "    return-object v0"]
     elif ret.startswith(("L", "[")):
         out += ["    const/4 v0, 0x0", "    return-object v0"]
     else:
@@ -343,7 +360,32 @@ for sub in sorted(os.listdir(D)):
             if fn.endswith(".smali"):
                 total += rewrite_file(os.path.join(root, fn))
 
+def patch_kotlin_null_checks():
+    """Kotlin's "must not be null" checks on values returned by Java code
+    (Cursor.getString and friends) crash when a column is empty, which is
+    normal for music without album info. Turn those checks into no-ops."""
+    n = 0
+    for sub in sorted(os.listdir(D)):
+        path = os.path.join(D, sub, "kotlin/jvm/internal/Intrinsics.smali")
+        if not sub.startswith("smali") or not os.path.exists(path):
+            continue
+        s = open(path, encoding="utf-8").read()
+        # Matched by what the method does, since R8 often renames it (to "a").
+        def relax(m):
+            nonlocal n
+            body = m.group(0)
+            if '" must not be null"' not in body or "IllegalStateException" not in body:
+                return body
+            n += 1
+            return m.group(1) + "\n    .locals 0\n    return-void\n.end method"
+        s = re.sub(r"(\.method public static [\w$]+\(Ljava/lang/Object;Ljava/lang/String;\)V)\n.*?\.end method",
+                   relax, s, flags=re.S)
+        open(path, "w", encoding="utf-8").write(s)
+    return n
+
+
 if GENERIC:
+    print(f"      compat: relaxed {patch_kotlin_null_checks()} Kotlin null checks")
     dest = os.path.join(D, GENERIC, "sehome/compat")
     os.makedirs(dest, exist_ok=True)
     with open(os.path.join(dest, "Safe.smali"), "w", encoding="utf-8") as f:
