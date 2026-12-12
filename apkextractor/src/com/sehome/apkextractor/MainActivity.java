@@ -107,7 +107,7 @@ public class MainActivity extends Activity {
                     || a.pkg.toLowerCase(Locale.US).contains(filter)) shown.add(a);
         }
         adapter.notifyDataSetChanged();
-        status.setText(shown.size() + " apps · tap one to save its APK to /sdcard/APKs");
+        status.setText(shown.size() + " apps · tap one to save it to /sdcard/APKs · Menu: system files");
     }
 
     class Loader extends AsyncTask<Void, Void, List<App>> {
@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
     private void extract(final App a) {
         final ProgressDialog pd = ProgressDialog.show(this, null, "Saving " + a.label + "…", true);
         new AsyncTask<Void, Void, String>() {
-            File dest;
+            File dest, extra;
 
             @Override protected String doInBackground(Void... v) {
                 if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) {
@@ -153,21 +153,17 @@ public class MainActivity extends Activity {
                 dir.mkdirs();
                 String name = (a.label + "_" + a.version).replaceAll("[^A-Za-z0-9._-]+", "_");
                 dest = new File(dir, name + ".apk");
-                InputStream in = null;
-                OutputStream out = null;
                 try {
-                    in = new FileInputStream(a.path);
-                    out = new FileOutputStream(dest);
-                    byte[] buf = new byte[64 * 1024];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                    out.flush();
+                    copy(new File(a.path), dest);
+                    // Built-in apps keep their code in a .odex file next to the APK.
+                    File odex = new File(a.path.replaceAll("\\.apk$", ".odex"));
+                    if (odex.exists()) {
+                        extra = new File(dir, name + ".odex");
+                        copy(odex, extra);
+                    }
                     return null;
                 } catch (Exception e) {
                     return "Couldn't save it: " + e.getMessage();
-                } finally {
-                    try { if (in != null) in.close(); } catch (Exception ignored) { }
-                    try { if (out != null) out.close(); } catch (Exception ignored) { }
                 }
             }
 
@@ -179,7 +175,9 @@ public class MainActivity extends Activity {
                     return;
                 }
                 d.setTitle("Saved")
-                        .setMessage(a.label + " (" + a.pkg + ")\n\nSaved to:\n" + dest.getAbsolutePath())
+                        .setMessage(a.label + " (" + a.pkg + ")\n\nSaved to:\n" + dest.getAbsolutePath()
+                                + (extra != null ? "\n" + extra.getAbsolutePath()
+                                + "\n\nThis is a built-in app: send both files." : ""))
                         .setPositiveButton("Share", new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface di, int w) {
                                 Intent s = new Intent(Intent.ACTION_SEND);
@@ -194,6 +192,77 @@ public class MainActivity extends Activity {
                         .show();
             }
         }.execute();
+    }
+
+    static long copy(File from, File to) throws Exception {
+        InputStream in = null;
+        OutputStream out = null;
+        long total = 0;
+        try {
+            in = new FileInputStream(from);
+            out = new FileOutputStream(to);
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                total += n;
+            }
+            out.flush();
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) { }
+            try { if (out != null) out.close(); } catch (Exception ignored) { }
+        }
+        return total;
+    }
+
+    /** Copies /system/framework (needed to read built-in apps' .odex code) to /sdcard/APKs/framework. */
+    private void saveFramework() {
+        final ProgressDialog pd = ProgressDialog.show(this, null, "Saving system files…", true);
+        new AsyncTask<Void, Void, String>() {
+            @Override protected String doInBackground(Void... v) {
+                if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) {
+                    return "Storage isn't available. Unplug USB storage mode and try again.";
+                }
+                File dir = new File(Environment.getExternalStorageDirectory(), "APKs/framework");
+                dir.mkdirs();
+                File[] files = new File("/system/framework").listFiles();
+                if (files == null) return "Couldn't read /system/framework.";
+                int count = 0;
+                long bytes = 0;
+                for (File f : files) {
+                    String n = f.getName();
+                    if (!(n.endsWith(".odex") || n.endsWith(".jar") || n.endsWith(".apk"))) continue;
+                    try {
+                        bytes += copy(f, new File(dir, n));
+                        count++;
+                    } catch (Exception ignored) { }
+                }
+                return "Saved " + count + " files (" + (bytes / (1024 * 1024)) + " MB) to:\n"
+                        + dir.getAbsolutePath()
+                        + "\n\nZip the framework folder with ZArchiver (split it if it's over your upload limit) and send it.";
+            }
+
+            @Override protected void onPostExecute(String msg) {
+                try { pd.dismiss(); } catch (Exception ignored) { }
+                new AlertDialog.Builder(MainActivity.this).setTitle("System files")
+                        .setMessage(msg).setPositiveButton("OK", null).show();
+            }
+        }.execute();
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(android.view.Menu m) {
+        m.add(0, 1, 0, "Save system files (framework)");
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(android.view.MenuItem item) {
+        if (item.getItemId() == 1) {
+            saveFramework();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
     }
 
     class Adapter extends BaseAdapter {
