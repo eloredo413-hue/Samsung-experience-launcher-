@@ -23,11 +23,14 @@ if [ ! -x "$TOOLS/aapt2_64" ]; then
   unzip -o -q -j "$TOOLS/apktool.jar" prebuilt/linux/aapt2_64 -d "$TOOLS" && chmod +x "$TOOLS/aapt2_64"
 fi
 AJ="$TOOLS/android-29.jar"
+# Older phones: MIN_SDK=14 TARGET_SDK=19 build-app.sh ...
+MIN_SDK="${MIN_SDK:-26}"
+TARGET_SDK="${TARGET_SDK:-28}"
 
 echo "[1/4] Resources"
 "$TOOLS/aapt2_64" compile --dir "$HERE/res" -o "$B/res.zip"
 "$TOOLS/aapt2_64" link -o "$B/base.apk" -I "$AJ" --manifest "$HERE/AndroidManifest.xml" \
-  --min-sdk-version 26 --target-sdk-version 28 --java "$B/gen" "$B/res.zip"
+  --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" --java "$B/gen" "$B/res.zip"
 
 echo "[2/4] Java"
 # An app can pull in other apps' sources: one directory per line in <app dir>/sources.
@@ -41,7 +44,7 @@ javac -nowarn -source 8 -target 8 -bootclasspath "$AJ" -classpath "$AJ" -d "$B/c
 [ -n "$(find "$B/classes" -name '*.class')" ] || { echo "javac failed"; exit 1; }
 
 echo "[3/4] Dex"
-java -cp "$TOOLS/dx.jar" com.android.dx.command.Main --dex --min-sdk-version=26 \
+java -cp "$TOOLS/dx.jar" com.android.dx.command.Main --dex --min-sdk-version="$MIN_SDK" \
   --output="$B/classes.dex" "$B/classes"
 cp "$B/base.apk" "$B/unsigned.apk"
 (cd "$B" && zip -q -j unsigned.apk classes.dex)
