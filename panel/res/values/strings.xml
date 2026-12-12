@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Experience Panel</string>
+    <string name="acc_desc">Shows a Samsung Experience style notification panel when you swipe down from the top of the screen. It only places an invisible touch strip over the status bar and does not read what is on your screen.</string>
+</resources>

@@ -48,3 +48,18 @@ The APK is no longer signed by Samsung and is installed as a user app, not as a 
 
 Optional: `adb shell pm grant com.sec.android.app.launches android.permission.WRITE_SECURE_SETTINGS`
 lets the settings that use it work, because it is a development permission that adb can grant.
+
+## Experience Panel (`panel/`)
+
+This is a separate, original app. It shows a Samsung Experience-style notification panel when you swipe down from the top of the screen:
+* a header with the time and date, plus a settings gear
+* quick toggles: a row of six that expands to ten with labels
+* a brightness slider
+* notification cards with actions, swipe-to-dismiss and **Clear**
+* light and dark themes
+
+One UI's real panel is part of SystemUI, which can't be replaced without root. Instead, this app uses an accessibility service to put an invisible strip over the status bar, and a notification listener to read your notifications. On the lock screen it opens One UI's own panel, so notification contents stay private.
+
+Build it with `panel/build.sh`, which writes `out/ExperiencePanel.apk`. It needs only Java; aapt2, the Android 10 SDK stubs and dx are downloaded into `tools/`. After installing, open **Experience Panel** and follow the four setup steps.
+
+Android 10 doesn't let apps switch some settings directly. **Mobile data**, **Airplane mode**, **Location** and **Power saving** open their system pages instead. Wi-Fi, Bluetooth, Sound, Flashlight, Auto rotate and Do not disturb switch directly.
