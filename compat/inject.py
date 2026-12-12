@@ -231,6 +231,32 @@ def patch_launcher_activity():
     open(path, "w", encoding="utf-8").write(s)
 
 
+# Targeted fixes for crashes reported from a Galaxy S9 on Android 10.
+# (smali file, method signature line, code inserted after its .locals line)
+NULL_GUARDS = [
+    # Resizing a widget whose host page (CellLayout) is not set:
+    # NPE in HomeResizeState.canEnterState -> refuse to enter resize mode.
+    ("smali/com/android/launcher3/infra/stage/homeinternalstate/HomeResizeState.smali",
+     ".method public canEnterState()Z",
+     "    iget-object v0, p0, Lcom/android/launcher3/infra/stage/homeinternalstate/HomeResizeState;"
+     "->mLayout:Lcom/android/launcher3/framework/view/ui/icon/CellLayout;\n"
+     "    if-nez v0, :sehome_layout_ok\n"
+     "    const/4 v2, 0x0\n"
+     "    goto :goto_2\n"
+     "    :sehome_layout_ok\n"),
+]
+
+
+def patch_null_guards():
+    for rel, sig, code in NULL_GUARDS:
+        path = os.path.join(D, rel)
+        s = open(path, encoding="utf-8").read()
+        m = re.search(re.escape(sig) + r"\n\s*\.locals \d+\n", s)
+        assert m, f"{sig} not found in {rel}"
+        s = s[:m.end()] + code + s[m.end():]
+        open(path, "w", encoding="utf-8").write(s)
+
+
 def patch_manifest():
     path = os.path.join(D, "AndroidManifest.xml")
     s = open(path, encoding="utf-8").read()
@@ -263,5 +289,6 @@ with open(os.path.join(dest, "Safe.smali"), "w", encoding="utf-8") as f:
 
 patch_application()
 patch_launcher_activity()
+patch_null_guards()
 patch_manifest()
 print(f"      compat: rewrote {total} call sites through {len(wrappers)} safe wrappers; crash reporter installed")
