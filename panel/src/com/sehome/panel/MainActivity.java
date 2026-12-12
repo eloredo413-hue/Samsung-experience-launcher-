@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
         bg.setCornerRadius(dp(16));
         row.setBackground(bg);
         TextView t = new TextView(this);
-        t.setText(title + (done ? "   ✓ Done" : ""));
+        t.setText(title + (done ? " \u2014 done" : ""));
         t.setTextSize(16);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         if (done) t.setTextColor(ACCENT);

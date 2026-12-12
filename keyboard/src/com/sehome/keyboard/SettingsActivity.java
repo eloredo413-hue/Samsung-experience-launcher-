@@ -117,7 +117,7 @@ public class SettingsActivity extends Activity {
         bg.setCornerRadius(dp(16));
         row.setBackground(bg);
         TextView t = new TextView(this);
-        t.setText(title + (done ? "   ✓ Done" : ""));
+        t.setText(title + (done ? " \u2014 done" : ""));
         t.setTextSize(16);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         if (done) t.setTextColor(ACCENT);
@@ -143,18 +143,18 @@ public class SettingsActivity extends Activity {
     }
 
     private void toggle(String label, final String key, final boolean def) {
-        final boolean on = prefs.getBoolean(key, def);
-        TextView t = new TextView(this);
-        t.setText((on ? "☑  " : "☐  ") + label);
-        t.setTextSize(15);
-        t.setPadding(dp(4), dp(10), dp(4), dp(10));
-        t.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                prefs.edit().putBoolean(key, !on).apply();
-                build();
+        // A real switch: "☑/☐" characters turn into colour emoji on Samsung phones.
+        android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setText(label);
+        sw.setTextSize(15);
+        sw.setPadding(dp(4), dp(10), dp(4), dp(10));
+        sw.setChecked(prefs.getBoolean(key, def));
+        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                prefs.edit().putBoolean(key, on).apply();
             }
         });
-        list.addView(t);
+        list.addView(sw);
     }
 
     private int dp(float v) {

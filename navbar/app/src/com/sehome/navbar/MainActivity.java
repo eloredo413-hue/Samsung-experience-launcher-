@@ -47,26 +47,44 @@ public class MainActivity extends Activity {
         button("Open Accessibility settings", new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         root.addView(text("Tap Installed services → Experience Nav Bar → On.", 14, false));
 
-        heading("2. Hide the One UI buttons");
-        root.addView(text("Settings → Display → Navigation bar → choose Full screen gestures, then turn off "
-                + "Gesture hints. The Samsung Experience bar then takes their place. Swiping up from the bottom "
-                + "still works as a gesture.", 14, false));
+        heading("2. Keep One UI on navigation buttons");
+        root.addView(text("Settings → Display → Navigation bar → Navigation buttons (the default). The Samsung "
+                + "Experience bar is drawn exactly over One UI's buttons, so apps keep their space above it, "
+                + "and it hides with them in full-screen videos and games.\n\nWith Full screen gestures it sits "
+                + "at the bottom on top of apps instead.", 14, false));
         button("Open Display settings", new Intent(Settings.ACTION_DISPLAY_SETTINGS));
+
+        heading("3. Wallpaper behind the bar on the home screen");
+        root.addView(text("On the home screen the bar shows your wallpaper with white buttons, like Samsung "
+                + "Experience. Android needs the storage permission to let the bar read the wallpaper.", 14, false));
+        Button perm = new Button(this);
+        perm.setText("Allow storage access");
+        perm.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE}, 1);
+            }
+        });
+        root.addView(perm);
 
         heading("Options");
         option("Dark bar", "dark", false);
         option("Back on the left (Back · Home · Recents)", "back_left", false);
-        option("Slim bar", "slim", false);
+        option("Wallpaper behind the bar on the home screen", "home_wallpaper", true);
         option("Vibrate on tap", "vibrate", true);
-        option("Hide while the keyboard is open", "hide_for_keyboard", true);
+        option("Full screen gestures: hide while the keyboard is open", "hide_for_keyboard", true);
         root.addView(text("\nLong-press Home for the assistant and Recents for split screen.", 14, false));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        status.setText(NavService.instance != null ? "✓ The bar is on." : "The bar is off.");
+        status.setText(NavService.instance != null ? "The bar is on." : "The bar is off.");
         preview.apply(NavService.prefs(this));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (NavService.instance != null) NavService.instance.refresh();
     }
 
     private TextView text(String s, float sp, boolean bold) {

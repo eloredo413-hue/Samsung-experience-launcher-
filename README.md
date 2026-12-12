@@ -83,15 +83,22 @@ Build it with `./build-app.sh keyboard ExperienceKeyboard.apk`.
 
 ### Experience Nav Bar app (`navbar/app/`)
 
-An accessibility service that draws a Samsung Experience-style Recents · Home · Back bar at the bottom of the screen and presses the buttons with `performGlobalAction`. Long-press Home for the assistant and Recents for split screen. To use it, switch One UI to **Full screen gestures** with **Gesture hints** off so the system buttons are gone. The bar hides while the keyboard is open. Options: dark bar, Back on the left, slim bar, vibration.
+An accessibility service that draws a Samsung Experience-style Recents · Home · Back bar and presses the buttons with `performGlobalAction`. Long-press Home for the assistant and Recents for split screen.
+
+- **With One UI on navigation buttons (recommended):** the bar is drawn exactly over One UI's own bar (same size; on the side in landscape). Apps keep their space above it, it hides with the system bar in full-screen apps, and Back turns into a down arrow while the keyboard is open.
+- **With full screen gestures:** it sits at the bottom on top of apps and hides while the keyboard is open.
+- **Home screen:** the bar shows the wallpaper behind it with white buttons (needs the storage permission to read the wallpaper).
+
+Options: dark bar, Back on the left, vibration.
 
 Build: `navbar/app/build.sh` → `out/ExperienceNavBar.apk`.
 
 ## Other Samsung apps (`patch-app.sh`)
 
 ```sh
-./patch-app.sh <samsung-app.apk> <new.package.name> [out.apk]
+./patch-app.sh <samsung-app.apk> <new.package.name> [out.apk] [--light]
 # e.g. ./patch-app.sh gallery.apk com.sec.android.gallery3d.se out/SE-Gallery.apk
+#      ./patch-app.sh music.apk - out/SE-Music.apk --light   # keep the package name
 ```
 
 Samsung's own apps are system apps on the S9, so an older version can't replace them without root. `patch-app.sh` makes a copy that installs next to the One UI version (`compat/clone.py`):
@@ -100,6 +107,9 @@ Samsung's own apps are system apps on the S9, so an older version can't replace 
 - points code that names its own package at the new one;
 - makes every `<uses-library>` optional and drops split-APK requirements;
 - routes Settings/ContentResolver/WallpaperManager calls through the same Android 10 safety wrappers as the Home app (`compat/inject.py --generic`);
-- adds a crash reporter (`compat/appcrash/*.java`, compiled to `compat/smali-app`) that shows the crash trace with a Share button.
+- catches SecurityException when the app starts or binds another app's service (Samsung protects many), on any Context subclass;
+- adds a crash reporter (`compat/appcrash/*.java`, compiled to `compat/smali-app`) that shows the crash trace with a Share button. Its process skips the app's own `Application.onCreate`, so apps that crash while starting can still report.
+
+Use `-` as the package name to keep it (for apps that aren't preinstalled, such as Samsung Music) and `--light` to add only the crash reporter and the service guards.
 
 Apps that need Samsung's platform signature (Settings, SystemUI) or the phone's camera HAL (Camera) can't be made to work this way.

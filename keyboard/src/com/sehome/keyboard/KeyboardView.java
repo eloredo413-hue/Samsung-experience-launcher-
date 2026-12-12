@@ -256,6 +256,19 @@ final class KeyboardView extends View {
             case Layouts.DEL:
                 drawBackspace(c, cx, cy, 21 * dp, iconColor);
                 return;
+            case Layouts.EMOJI_PREV:
+            case Layouts.EMOJI_NEXT: {
+                // Line chevrons: the "◀ ▶" characters show up as colour emoji on Samsung phones.
+                float u = dp;
+                float dir = k.code == Layouts.EMOJI_PREV ? -1 : 1;
+                stroke(iconColor, 1.6f * dp);
+                Path p = new Path();
+                p.moveTo(cx - dir * 3.5f * u, cy - 7 * u);
+                p.lineTo(cx + dir * 3.5f * u, cy);
+                p.lineTo(cx - dir * 3.5f * u, cy + 7 * u);
+                c.drawPath(p, strokePaint);
+                return;
+            }
             case Layouts.ENTER:
                 if (enterKind == ENTER_SEARCH) drawSearch(c, cx, cy, 20 * dp, fg);
                 else if (enterKind == ENTER_TEXT) label(c, enterText, cx, cy, 14, fg, true);

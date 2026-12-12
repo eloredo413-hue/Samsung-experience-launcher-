@@ -24,13 +24,18 @@ public final class AppCrash implements Thread.UncaughtExceptionHandler {
         this.previous = previous;
     }
 
-    public static void install(Context c) {
-        if (c == null) return;
+    /** True in the process that shows the crash screen, where the app's own start-up code is skipped. */
+    public static boolean isCrashProcess() {
         try {
             String p = Application.getProcessName();
-            if (p != null && p.endsWith(PROCESS_SUFFIX)) return;
+            return p != null && p.endsWith(PROCESS_SUFFIX);
         } catch (Throwable ignored) {
+            return false;
         }
+    }
+
+    public static void install(Context c) {
+        if (c == null || isCrashProcess()) return;
         Thread.UncaughtExceptionHandler cur = Thread.getDefaultUncaughtExceptionHandler();
         if (cur instanceof AppCrash) return;
         Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;

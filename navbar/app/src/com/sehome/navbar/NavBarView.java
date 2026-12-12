@@ -29,7 +29,16 @@ public class NavBarView extends View {
     private int[] order = {RECENTS, HOME, BACK};
     private int bg, fg, pressColor;
     private boolean vibrate = true;
+    private boolean darkTheme;
     private Listener listener;
+    /** Side bar in landscape; {@code reversed} puts the first button at the bottom. */
+    private boolean vertical, reversed;
+    /** While the keyboard is open, Back closes it and is drawn as a down arrow. */
+    private boolean imeBack;
+    /** On the home screen: the wallpaper strip behind the bar, with white buttons. */
+    private android.graphics.Bitmap homeStrip;
+    private boolean onHome;
+    private final android.graphics.Paint bitmapPaint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
 
     private int pressed = -1;
     private float pressAlpha;
@@ -47,7 +56,7 @@ public class NavBarView extends View {
         super(c);
         dp = c.getResources().getDisplayMetrics().density;
         stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeWidth(1.7f * dp);
+        stroke.setStrokeWidth(1.5f * dp);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
         fill.setStyle(Paint.Style.FILL);
@@ -65,7 +74,27 @@ public class NavBarView extends View {
         invalidate();
     }
 
+    void setOrientation(boolean vertical, boolean reversed) {
+        this.vertical = vertical;
+        this.reversed = reversed;
+        invalidate();
+    }
+
+    void setImeBack(boolean on) {
+        if (imeBack != on) {
+            imeBack = on;
+            invalidate();
+        }
+    }
+
+    void setHome(boolean home, android.graphics.Bitmap strip) {
+        onHome = home;
+        homeStrip = strip;
+        invalidate();
+    }
+
     void setTheme(boolean dark) {
+        darkTheme = dark;
         bg = dark ? 0xFF000000 : 0xFFF8F8F8;
         fg = dark ? 0xFFE8E8E8 : 0xFF505050;
         pressColor = dark ? 0x40FFFFFF : 0x22000000;
@@ -74,19 +103,35 @@ public class NavBarView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        c.drawColor(bg);
-        // Samsung Experience spaces the three buttons evenly across the middle of the bar.
-        float slot = getWidth() / 3f;
-        float cy = getHeight() / 2f;
-        for (int i = 0; i < 3; i++) {
-            float cx = slot * i + slot / 2f;
-            if (i == pressed && pressAlpha > 0) {
-                fill.setColor(pressColor);
-                fill.setAlpha((int) (Math.min(1f, pressAlpha) * (pressColor >>> 24)));
-                c.drawCircle(cx, cy, Math.min(getHeight() * 0.48f, 24 * dp), fill);
+        int iconColor = fg;
+        int press = pressColor;
+        if (onHome) {
+            // Home screen: the bar shows the wallpaper and the buttons turn white.
+            if (homeStrip != null) {
+                c.drawBitmap(homeStrip, null, new RectF(0, 0, getWidth(), getHeight()), bitmapPaint);
+                c.drawColor(0x33000000);
+            } else {
+                c.drawColor(0xFF000000);
             }
-            stroke.setColor(fg);
-            fill.setColor(fg);
+            iconColor = 0xFFFFFFFF;
+            press = 0x40FFFFFF;
+        } else {
+            c.drawColor(bg);
+        }
+        // Samsung Experience spaces the three buttons evenly along the bar.
+        float slot = (vertical ? getHeight() : getWidth()) / 3f;
+        for (int i = 0; i < 3; i++) {
+            int pos = reversed ? 2 - i : i;
+            float along = slot * pos + slot / 2f;
+            float cx = vertical ? getWidth() / 2f : along;
+            float cy = vertical ? along : getHeight() / 2f;
+            if (i == pressed && pressAlpha > 0) {
+                fill.setColor(press);
+                fill.setAlpha((int) (Math.min(1f, pressAlpha) * (press >>> 24)));
+                c.drawCircle(cx, cy, Math.min(Math.min(getWidth(), getHeight()) * 0.48f, 24 * dp), fill);
+            }
+            stroke.setColor(iconColor);
+            fill.setColor(iconColor);
             drawIcon(c, order[i], cx, cy);
         }
     }
@@ -112,6 +157,14 @@ public class NavBarView extends View {
                 c.drawRoundRect(new RectF(ox + 29 * u, oy + 37 * u, ox + 71 * u, oy + 63 * u), 9 * u, 9 * u, stroke);
                 break;
             default: {
+                if (imeBack) {
+                    path.reset();
+                    path.moveTo(ox + 37 * u, oy + 44 * u);
+                    path.lineTo(ox + 50 * u, oy + 57 * u);
+                    path.lineTo(ox + 63 * u, oy + 44 * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
                 // U-turn arrow: head on the left, line to the right curving down and back.
                 float top = oy + 36 * u, bottom = oy + 64 * u, r = (bottom - top) / 2f, x = ox + 59 * u;
                 path.reset();
@@ -131,7 +184,9 @@ public class NavBarView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
-        int slotIndex = Math.max(0, Math.min(2, (int) (ev.getX() / (getWidth() / 3f))));
+        float along = vertical ? ev.getY() / (getHeight() / 3f) : ev.getX() / (getWidth() / 3f);
+        int pos = Math.max(0, Math.min(2, (int) along));
+        int slotIndex = reversed ? 2 - pos : pos;
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 pressed = slotIndex;
@@ -142,7 +197,7 @@ public class NavBarView extends View {
                 invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (ev.getY() < -getHeight() || slotIndex != pressed) cancelPress();
+                if (slotIndex != pressed) cancelPress();
                 return true;
             case MotionEvent.ACTION_UP:
                 removeCallbacks(longPress);

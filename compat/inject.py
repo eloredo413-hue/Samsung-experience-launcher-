@@ -11,7 +11,8 @@
 
 Usage: inject.py <decoded_dir>                     (the Home app)
        inject.py <decoded_dir> --generic <smali_dir>  (any other app: only the
-       call-site rewriting; Safe.smali goes into <smali_dir>)
+       call-site rewriting; Safe.smali goes into <smali_dir>; add --light for
+       only the service start/bind guards)
 """
 import os
 import re
@@ -20,6 +21,8 @@ import sys
 
 D = sys.argv[1]
 GENERIC = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == "--generic" else None
+# --light: only the service start/bind guards, none of the other wrappers.
+LIGHT = "--light" in sys.argv
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAFE = "Lsehome/compat/Safe;"
 
@@ -47,6 +50,59 @@ TYPE_RE = re.compile(r"\[*(?:L[^;]+;|[ZBSCIJFD])")
 
 wrappers = {}  # key -> (name, owner, method, params, ret, static)
 
+# Starting or binding another app's service can throw SecurityException on
+# Android 10 (Samsung protects many of its services). These are caught on any
+# Context subclass, including the app's own Activities and Services.
+CONTEXT = "Landroid/content/Context;"
+CONTEXT_CALLS = {
+    ("bindService", "Landroid/content/Intent;Landroid/content/ServiceConnection;I"),
+    ("startService", "Landroid/content/Intent;"),
+    ("startForegroundService", "Landroid/content/Intent;"),
+    ("stopService", "Landroid/content/Intent;"),
+    ("unbindService", "Landroid/content/ServiceConnection;"),
+}
+FRAMEWORK_CONTEXTS = {
+    "Landroid/content/Context;", "Landroid/content/ContextWrapper;", "Landroid/view/ContextThemeWrapper;",
+    "Landroid/app/Activity;", "Landroid/app/Service;", "Landroid/app/Application;",
+    "Landroid/app/IntentService;", "Landroid/app/ListActivity;", "Landroid/app/ExpandableListActivity;",
+    "Landroid/app/TabActivity;", "Landroid/app/ActivityGroup;", "Landroid/app/AliasActivity;",
+    "Landroid/app/NativeActivity;", "Landroid/preference/PreferenceActivity;",
+    "Landroid/accessibilityservice/AccessibilityService;", "Landroid/app/job/JobService;",
+    "Landroid/service/notification/NotificationListenerService;",
+    "Landroid/inputmethodservice/InputMethodService;", "Landroid/app/backup/BackupAgent;",
+}
+SUPERS = {}  # class -> super class, filled from the app's smali
+
+
+def load_supers():
+    for sub in os.listdir(D):
+        if not sub.startswith("smali"):
+            continue
+        for root, _, files in os.walk(os.path.join(D, sub)):
+            for fn in files:
+                if not fn.endswith(".smali"):
+                    continue
+                cls = sup = None
+                with open(os.path.join(root, fn), encoding="utf-8") as f:
+                    for line in f:
+                        if line.startswith(".class"):
+                            cls = line.split()[-1]
+                        elif line.startswith(".super"):
+                            sup = line.split()[-1]
+                            break
+                if cls and sup:
+                    SUPERS[cls] = sup
+
+
+def is_context(owner):
+    seen = 0
+    while owner and seen < 40:
+        if owner in FRAMEWORK_CONTEXTS:
+            return True
+        owner = SUPERS.get(owner)
+        seen += 1
+    return False
+
 
 def wrapper_name(owner, method, params, ret, static):
     key = (owner, method, params, ret)
@@ -58,6 +114,8 @@ def wrapper_name(owner, method, params, ret, static):
 
 
 def matches(owner, method, static):
+    if LIGHT:
+        return False
     for o, m, s in TARGETS:
         if owner == o and s == static and re.fullmatch(m, method):
             return True
@@ -74,7 +132,9 @@ def rewrite_file(path):
             continue
         indent, kind, rng, regs, owner, method, params, ret = m.groups()
         static = kind == "static"
-        if not matches(owner, method, static):
+        if GENERIC and not static and (method, params) in CONTEXT_CALLS and is_context(owner):
+            owner = CONTEXT
+        elif not matches(owner, method, static):
             continue
         name = wrapper_name(owner, method, params, ret, static)
         wparams = params if static else owner + params
@@ -273,6 +333,8 @@ def patch_manifest():
 
 
 total = 0
+if GENERIC:
+    load_supers()
 for sub in sorted(os.listdir(D)):
     if not sub.startswith("smali"):
         continue

@@ -207,12 +207,13 @@ final class PanelView extends FrameLayout {
         bottomBar.addView(ns);
         TextView clear = barButton("CLEAR");
         clear.setOnClickListener(new OnClickListener() {
-            @Override public void onClick(View v) { NotifService.dismissAll(); }
+            @Override public void onClick(View v) { clearAll(); }
         });
         bottomBar.addView(clear);
         sheet.addView(bottomBar, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(42)));
         this.barDivider = barDivider;
 
+        initReveal();
         settle(false);
         updateClock();
         refreshNotifications();
@@ -927,6 +928,7 @@ final class PanelView extends FrameLayout {
                 if (pi != null) svc.send(pi);
             }
         });
+        wrap.setTag(sbn);
         if (sbn.isClearable()) wrap.setOnTouchListener(new SwipeToDismiss(sbn));
         return wrap;
     }
@@ -1015,18 +1017,120 @@ final class PanelView extends FrameLayout {
 
     // ---------------------------------------------------------------- open / close
 
+    // The panel is revealed from the top, like the Samsung Experience quick panel:
+    // the header stays put and the bottom edge moves, with the rest clipped away.
+    // slide = 0 shows everything; slide = -height hides it all.
+    private float slide;
+    private ValueAnimator slideAnim;
+    private final Rect clip = new Rect();
+    private Runnable afterLayout;
+
+    private void initReveal() {
+        sheet.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) {
+                o.setRect(0, 0, v.getWidth(), Math.max(0, Math.round(v.getHeight() + slide)));
+            }
+        });
+        sheet.addOnLayoutChangeListener(new OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                applySlide();
+                if (afterLayout != null && b - t > 0) {
+                    Runnable a = afterLayout;
+                    afterLayout = null;
+                    a.run();
+                }
+            }
+        });
+    }
+
+    private void setSlide(float t) {
+        slide = Math.min(0f, t);
+        applySlide();
+    }
+
+    private void applySlide() {
+        int h = sheet.getHeight();
+        if (slide >= 0f) {
+            sheet.setClipBounds(null);
+        } else {
+            clip.set(0, 0, sheet.getWidth(), Math.max(0, Math.round(h + slide)));
+            sheet.setClipBounds(clip);
+        }
+        sheet.invalidateOutline();
+        float fh = Math.max(1, h);
+        dim.setAlpha(h == 0 ? 0f : Math.max(0f, Math.min(1f, 1f + slide / fh)));
+    }
+
+    private void animateSlide(float to, long ms, android.animation.TimeInterpolator interp, final Runnable end) {
+        if (slideAnim != null) slideAnim.cancel();
+        final ValueAnimator a = ValueAnimator.ofFloat(slide, to);
+        a.setDuration(ms);
+        a.setInterpolator(interp);
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator v) { setSlide((Float) v.getAnimatedValue()); }
+        });
+        a.addListener(new AnimatorListenerAdapter() {
+            boolean cancelled;
+            @Override public void onAnimationCancel(Animator x) { cancelled = true; }
+            @Override public void onAnimationEnd(Animator x) {
+                if (slideAnim == a) slideAnim = null;
+                if (!cancelled && end != null) end.run();
+            }
+        });
+        slideAnim = a;
+        a.start();
+    }
+
     void animateIn() {
         requestFocus();
-        dim.setAlpha(0f);
-        dim.animate().alpha(1f).setDuration(200);
-        sheet.setTranslationY(-getResources().getDisplayMetrics().heightPixels * 0.4f);
-        sheet.animate().translationY(0).setDuration(240).setInterpolator(new DecelerateInterpolator(1.6f));
+        setSlide(-100000);
+        Runnable go = new Runnable() {
+            @Override public void run() {
+                setSlide(-sheet.getHeight());
+                animateSlide(0, 260, new DecelerateInterpolator(1.6f), null);
+            }
+        };
+        if (sheet.getHeight() > 0) go.run(); else afterLayout = go;
     }
 
     void animateOut(Runnable end) {
-        dim.animate().alpha(0f).setDuration(170);
-        sheet.animate().translationY(-Math.max(sheet.getHeight(), 1)).setDuration(190)
-                .setInterpolator(new AccelerateInterpolator()).withEndAction(end);
+        afterLayout = null;
+        animateSlide(-Math.max(sheet.getHeight(), 1), 200, new AccelerateInterpolator(), end);
+    }
+
+    /** "Clear": the notifications sweep off to the side one after another, then the panel closes. */
+    private boolean clearing;
+
+    private void clearAll() {
+        if (clearing) return;
+        clearing = true;
+        List<View> rows = new ArrayList<>();
+        for (int i = 0; i < notifList.getChildCount(); i++) {
+            View v = notifList.getChildAt(i);
+            Object tag = v.getTag();
+            if (tag instanceof StatusBarNotification && ((StatusBarNotification) tag).isClearable()) rows.add(v);
+        }
+        // Only rows that are on screen are animated; start from the bottom one.
+        int top = scroll.getScrollY(), bottom = top + scroll.getHeight();
+        long delay = 0;
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            View v = rows.get(i);
+            if (v.getBottom() < top || v.getTop() > bottom) continue;
+            v.animate().translationX(v.getWidth()).alpha(0f).setStartDelay(delay).setDuration(200)
+                    .setInterpolator(new AccelerateInterpolator(1.2f));
+            delay += 45;
+        }
+        postDelayed(new Runnable() {
+            @Override public void run() {
+                NotifService.dismissAll();
+                clearing = false;
+                boolean onlyOngoing = false;
+                for (StatusBarNotification n : NotifService.current()) {
+                    if (!n.isClearable()) onlyOngoing = true;
+                }
+                if (!onlyOngoing) svc.closePanel(); else refreshNotifications();
+            }
+        }, delay + 220);
     }
 
     // ---------------------------------------------------------------- dragging
@@ -1046,13 +1150,7 @@ final class PanelView extends FrameLayout {
     }
 
     private float sheetBottom() {
-        return sheet.getBottom() + sheet.getTranslationY();
-    }
-
-    private void setSlide(float t) {
-        sheet.setTranslationY(t);
-        float h = Math.max(1, sheet.getHeight());
-        dim.setAlpha(Math.max(0f, Math.min(1f, 1f + t / h)));
+        return sheet.getBottom() + slide;
     }
 
     /**
@@ -1126,11 +1224,10 @@ final class PanelView extends FrameLayout {
                     return true;
                 }
                 if (mode == T_SLIDE) {
-                    if (vy < -dp(400) || -sheet.getTranslationY() > sheet.getHeight() / 3f) {
+                    if (vy < -dp(400) || -slide > sheet.getHeight() / 3f) {
                         svc.closePanel();
                     } else {
-                        sheet.animate().translationY(0).setDuration(180).setInterpolator(new DecelerateInterpolator());
-                        dim.animate().alpha(1f).setDuration(180);
+                        animateSlide(0, 180, new DecelerateInterpolator(), null);
                     }
                     return true;
                 }
@@ -1154,14 +1251,23 @@ final class PanelView extends FrameLayout {
     void beginOpenDrag() {
         openDrag = true;
         requestFocus();
-        dim.setAlpha(0f);
-        sheet.setTranslationY(-getResources().getDisplayMetrics().heightPixels);
+        setSlide(-100000);
     }
+
+    private float lastOpenDy;
 
     /** {@code dy} is how far the finger has moved down since the swipe began. */
     void openDragTo(float dy) {
         if (!openDrag) return;
-        float h = sheet.getHeight() > 0 ? sheet.getHeight() : getResources().getDisplayMetrics().heightPixels * 0.45f;
+        lastOpenDy = dy;
+        if (sheet.getHeight() == 0) {
+            // Not laid out yet: show it as soon as it is, at the finger.
+            afterLayout = new Runnable() {
+                @Override public void run() { openDragTo(lastOpenDy); }
+            };
+            return;
+        }
+        float h = sheet.getHeight();
         // The bottom edge of the panel stays under the finger.
         float collapsedH = h - (qs.getHeight() - qs.getChildAt(0).getMeasuredHeight());
         if (dy <= collapsedH) {
@@ -1178,13 +1284,22 @@ final class PanelView extends FrameLayout {
     void openRelease(float vy) {
         if (!openDrag) return;
         openDrag = false;
-        if (sheet.getTranslationY() < 0) {
+        if (sheet.getHeight() == 0) {
+            // Released before the first layout: finish opening once it can be drawn.
+            afterLayout = new Runnable() {
+                @Override public void run() {
+                    setSlide(-sheet.getHeight());
+                    animateSlide(0, 220, new DecelerateInterpolator(1.6f), null);
+                }
+            };
+            return;
+        }
+        if (slide < 0) {
             if (vy < -dp(300)) {
                 svc.closePanel();
                 return;
             }
-            sheet.animate().translationY(0).setDuration(200).setInterpolator(new DecelerateInterpolator(1.6f));
-            dim.animate().alpha(1f).setDuration(200);
+            animateSlide(0, 200, new DecelerateInterpolator(1.6f), null);
             if (vy > dp(1200)) animateProgress(true);
             return;
         }

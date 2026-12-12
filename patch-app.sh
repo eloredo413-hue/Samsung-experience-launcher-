@@ -2,7 +2,11 @@
 # Patch a Samsung Experience-era Samsung app so it installs and runs next to the
 # One UI version on a Galaxy with Android 10.
 #
-#   ./patch-app.sh <input.apk> <new.package.name> [output.apk]
+#   ./patch-app.sh <input.apk> <new.package.name> [output.apk] [--light]
+#
+# Use "-" as the package name to keep the original one (for apps that aren't
+# preinstalled on the phone, like Samsung Music). --light adds only the crash
+# reporter and the service start/bind guards, and leaves other calls alone.
 #
 # See compat/clone.py for what gets renamed. The crash reporter's smali in
 # compat/smali-app is generated from compat/appcrash/*.java.
@@ -11,6 +15,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 TOOLS="$HERE/tools"
 IN="$1"; NEWPKG="$2"
 OUT="${3:-$HERE/out/$NEWPKG.apk}"
+LIGHT="${4:-}"
 mkdir -p "$TOOLS" "$(dirname "$OUT")"
 [ -f "$TOOLS/apktool.jar" ] || curl -fsSL -o "$TOOLS/apktool.jar" \
   https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar
@@ -29,7 +34,7 @@ DEX="smali_classes$n"
 
 echo "[2/4] Rename package, add crash reporter and Android 10 compat wrappers"
 python3 -I "$HERE/compat/clone.py" "$D" "$NEWPKG" "$HERE/compat/smali-app" "$DEX"
-python3 -I "$HERE/compat/inject.py" "$D" --generic "$DEX"
+python3 -I "$HERE/compat/inject.py" "$D" --generic "$DEX" $LIGHT
 
 echo "[3/4] Build"
 java -jar "$TOOLS/apktool.jar" b -q -o "$WORK/unsigned.apk" "$D" 2>&1 | grep -v "^Picked up" || true

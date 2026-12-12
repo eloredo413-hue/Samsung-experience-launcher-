@@ -128,8 +128,8 @@ final class Layouts {
             rows.add(row);
         }
         rows.add(new ArrayList<>(Arrays.asList(
-                fn(ABC, "ABC", 2), fn(EMOJI_PREV, "◀", 1.5f), space(3),
-                fn(EMOJI_NEXT, "▶", 1.5f), fn(DEL, "", 2))));
+                fn(ABC, "ABC", 2), fn(EMOJI_PREV, "", 1.5f), space(3),
+                fn(EMOJI_NEXT, "", 1.5f), fn(DEL, "", 2))));
         return rows;
     }
 

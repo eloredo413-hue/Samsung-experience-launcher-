@@ -15,7 +15,8 @@ renames everything else that must be unique on the device:
 It also marks every <uses-library> optional, drops split-APK requirements and
 adds a crash reporter (sehome.compat.AppCrash*).
 
-Usage: clone.py <decoded_dir> <new_package> <crash_smali_dir> <dex_dir_name>
+Usage: clone.py <decoded_dir> <new_package|-> <crash_smali_dir> <dex_dir_name>
+       ("-" keeps the package name: for apps that aren't preinstalled.)
 """
 import os
 import re
@@ -28,10 +29,15 @@ ANDROID = "http://schemas.android.com/apk/res/android"
 
 m = open(MANIFEST, encoding="utf-8").read()
 OLD = re.search(r'<manifest[^>]*\spackage="([^"]+)"', m).group(1)
+KEEP = NEW == "-"
+if KEEP:
+    NEW = OLD
 
 
 def rename(name):
     """New name for an authority or permission that has to be unique."""
+    if KEEP:
+        return name
     if name == OLD or name.startswith(OLD + "."):
         return NEW + name[len(OLD):]
     return NEW + ".r." + name
@@ -163,5 +169,37 @@ for sub in os.listdir(D):
 
 dest = os.path.join(D, DEX)
 shutil.copytree(CRASH_SMALI, dest, dirs_exist_ok=True)
+
+# The crash screen runs in its own process, which also creates the app's
+# Application object. Skip the app's start-up there, so an app that crashes
+# while starting can still show the report.
+app = re.search(r'<application\s[^>]*android:name="([^"]+)"', m)
+guarded = False
+if app:
+    cls = "L" + app.group(1).replace(".", "/") + ";"
+    rel = cls[1:-1] + ".smali"
+    for sub in os.listdir(D):
+        p = os.path.join(D, sub, rel)
+        if sub.startswith("smali") and os.path.exists(p):
+            src = open(p, encoding="utf-8").read()
+            mo = re.search(r"(\.method (?:public|protected) onCreate\(\)V\n)(\s*\.(?:locals|registers) (\d+)\n)", src)
+            if mo:
+                directive = mo.group(2)
+                if ".registers" in directive:
+                    n = int(mo.group(3))
+                    new_dir = directive.replace(".registers %d" % n, ".registers %d" % (n + 1))
+                else:
+                    n = int(mo.group(3))
+                    new_dir = directive.replace(".locals %d" % n, ".locals %d" % max(n, 1))
+                guard = ("    invoke-static {}, Lsehome/compat/AppCrash;->isCrashProcess()Z\n"
+                         "    move-result v0\n"
+                         "    if-eqz v0, :sehome_not_crash\n"
+                         "    return-void\n"
+                         "    :sehome_not_crash\n")
+                src = src[:mo.start()] + mo.group(1) + new_dir + guard + src[mo.end():]
+                open(p, "w", encoding="utf-8").write(src)
+                guarded = True
+            break
 print(f"      clone: {OLD} -> {NEW}; {len(mapping) - 1} authorities/permissions renamed; "
-      f"{changed} code literals updated; crash reporter added")
+      f"{changed} code literals updated; crash reporter added"
+      + ("" if guarded else " (no Application.onCreate to guard)"))
