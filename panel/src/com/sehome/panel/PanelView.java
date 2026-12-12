@@ -1,11 +1,15 @@
 package com.sehome.panel;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
@@ -18,6 +22,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.VelocityTracker;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateInterpolator;
@@ -43,7 +48,7 @@ import java.util.Locale;
  * from Samsung Experience 9 screen recordings.
  */
 final class PanelView extends FrameLayout {
-    private static final int ON = 0xFF0A93E3;       // active toggle icon
+    private static final int ON = 0xFF1AAAF2;       // active toggle icon
     private static final int OFF = 0xFFB3B3B3;      // inactive toggle icon
     private static final int SHEET = 0xFFFAFAFA;
     private static final int DIVIDER = 0xFFE4E4E4;
@@ -75,6 +80,11 @@ final class PanelView extends FrameLayout {
     private View barDivider;
     private final List<Tile> tiles = new ArrayList<>();
     private boolean expanded;
+    /** 0 = collapsed (one row of icons), 1 = expanded (grid + brightness). */
+    private float progress;
+    private ValueAnimator progressAnim;
+    private QsBox qs;
+    private LinearLayout expandedCol;
     private int page;
 
     private static final class Tile {
@@ -149,22 +159,27 @@ final class PanelView extends FrameLayout {
         for (int t : Toggles.FIRST_ROW) {
             collapsedRow.addView(tile(t, false), new LinearLayout.LayoutParams(0, dp(40), 1));
         }
-        sheet.addView(collapsedRow);
+        qs = new QsBox();
+        qs.addView(collapsedRow);
+        expandedCol = new LinearLayout(svc);
+        expandedCol.setOrientation(LinearLayout.VERTICAL);
+        qs.addView(expandedCol);
+        sheet.addView(qs, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         // ---- expanded: 4 x 3 grid with pages
         grid = new PagedGrid();
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setPadding(dp(14), 0, dp(14), 0);
-        sheet.addView(grid);
+        expandedCol.addView(grid);
         dots = new LinearLayout(svc);
         dots.setOrientation(LinearLayout.HORIZONTAL);
         dots.setGravity(Gravity.CENTER);
-        sheet.addView(dots, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(24)));
+        expandedCol.addView(dots, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(24)));
 
         brightness = brightnessRow();
-        sheet.addView(brightness);
+        expandedCol.addView(brightness);
         autoRow = autoBrightnessRow();
-        sheet.addView(autoRow);
+        expandedCol.addView(autoRow);
 
         sheet.addView(handle());
 
@@ -199,7 +214,7 @@ final class PanelView extends FrameLayout {
         sheet.addView(bottomBar, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(42)));
         this.barDivider = barDivider;
 
-        setExpanded(false);
+        settle(false);
         updateClock();
         refreshNotifications();
     }
@@ -443,7 +458,7 @@ final class PanelView extends FrameLayout {
             c.drawLine(Math.max(x, b.left), cy, tail, cy, p);
             p.setColor(0xFFEBC0B6);
             c.drawLine(Math.max(x, tail), cy, b.right, cy, p);
-            p.setColor(0xFF3D9BD3);
+            p.setColor(0xFF2FA9EC);
             c.drawLine(b.left, cy, x, cy, p);
         }
 
@@ -460,7 +475,7 @@ final class PanelView extends FrameLayout {
             android.graphics.Rect b = getBounds();
             p.setColor(0x33000000);
             c.drawCircle(b.exactCenterX(), b.exactCenterY() + dp(0.8f), dp(8), p);
-            p.setColor(0xFF1BA7EE);
+            p.setColor(0xFF1EAEF4);
             c.drawCircle(b.exactCenterX(), b.exactCenterY(), dp(8), p);
         }
 
@@ -522,17 +537,113 @@ final class PanelView extends FrameLayout {
     }
 
     private void setExpanded(boolean e) {
+        animateProgress(e);
+    }
+
+    /** Gets the grid ready before it starts sliding into view. */
+    private void prepareExpand() {
+        if (expanded || progressAnim != null) return;
+        showPage(page);
+        dots.setVisibility(pageCount() > 1 ? VISIBLE : GONE);
+    }
+
+    /**
+     * Morphs between the two states: the single row fades out while the grid,
+     * page dots and brightness bar fade and slide in, and the sheet grows with them.
+     */
+    private void applyProgress(float p) {
+        progress = Math.max(0f, Math.min(1f, p));
+        float rowAlpha = Math.max(0f, 1f - progress * 2.5f);
+        collapsedRow.setAlpha(rowAlpha);
+        collapsedRow.setVisibility(rowAlpha <= 0f ? INVISIBLE : VISIBLE);
+        float colAlpha = Math.max(0f, (progress - 0.15f) / 0.85f);
+        expandedCol.setAlpha(colAlpha);
+        expandedCol.setVisibility(progress <= 0f ? INVISIBLE : VISIBLE);
+        expandedCol.setTranslationY(-dp(28) * (1f - progress));
+        moreBtn.setAlpha(progress);
+        moreBtn.setVisibility(progress <= 0f ? GONE : VISIBLE);
+        moreBtn.getLayoutParams().width = Math.round(dp(44) * progress);
+        qs.requestLayout();
+    }
+
+    /** Ends at a resting state. */
+    private void settle(boolean e) {
         expanded = e;
-        collapsedRow.setVisibility(e ? GONE : VISIBLE);
-        grid.setVisibility(e ? VISIBLE : GONE);
-        dots.setVisibility(e && pageCount() > 1 ? VISIBLE : GONE);
-        brightness.setVisibility(e ? VISIBLE : GONE);
-        if (!e) autoRow.setVisibility(GONE);
-        moreBtn.setVisibility(e ? VISIBLE : GONE);
-        if (e) showPage(page); else refreshTiles();
-        // Expanded: notifications get the space that's left, like on Samsung Experience.
-        scroll.getLayoutParams().height = LayoutParams.WRAP_CONTENT;
-        requestLayout();
+        if (e) {
+            if (expandedCol.getChildCount() > 0 && grid.getChildCount() == 0) showPage(page);
+            dots.setVisibility(pageCount() > 1 ? VISIBLE : GONE);
+        } else {
+            autoRow.setVisibility(GONE);
+            refreshTiles();
+        }
+        applyProgress(e ? 1f : 0f);
+    }
+
+    private void animateProgress(final boolean e) {
+        if (progressAnim != null) progressAnim.cancel();
+        if (e) prepareExpand();
+        float target = e ? 1f : 0f;
+        if (progress == target) {
+            settle(e);
+            return;
+        }
+        final ValueAnimator a = ValueAnimator.ofFloat(progress, target);
+        a.setDuration((long) (120 + 200 * Math.abs(target - progress)));
+        a.setInterpolator(new DecelerateInterpolator(1.5f));
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator v) { applyProgress((Float) v.getAnimatedValue()); }
+        });
+        a.addListener(new AnimatorListenerAdapter() {
+            boolean cancelled;
+            @Override public void onAnimationCancel(Animator x) { cancelled = true; }
+            @Override public void onAnimationEnd(Animator x) {
+                if (progressAnim == a) progressAnim = null;
+                if (!cancelled) settle(e);
+            }
+        });
+        progressAnim = a;
+        a.start();
+    }
+
+    /** How far a finger travels to go from collapsed to expanded. */
+    private float expandDistance() {
+        return Math.max(dp(160), qs.expandedExtra());
+    }
+
+    /** Holds the single row and the expanded column on top of each other; its height follows {@link #progress}. */
+    private final class QsBox extends ViewGroup {
+        QsBox() {
+            super(svc);
+            setClipChildren(true);
+        }
+
+        int expandedExtra() {
+            return getChildAt(1).getMeasuredHeight() - getChildAt(0).getMeasuredHeight();
+        }
+
+        @Override protected void onMeasure(int w, int h) {
+            int width = MeasureSpec.getSize(w);
+            int ws = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
+            int hs = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            View row = getChildAt(0), col = getChildAt(1);
+            row.measure(ws, hs);
+            col.measure(ws, hs);
+            int hc = row.getMeasuredHeight(), he = col.getMeasuredHeight();
+            setMeasuredDimension(width, Math.round(hc + (he - hc) * progress));
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            View row = getChildAt(0), col = getChildAt(1);
+            row.layout(0, 0, r - l, row.getMeasuredHeight());
+            col.layout(0, 0, r - l, col.getMeasuredHeight());
+        }
+
+        @Override protected void dispatchDraw(Canvas c) {
+            c.save();
+            c.clipRect(0, 0, getWidth(), getHeight());
+            super.dispatchDraw(c);
+            c.restore();
+        }
     }
 
     void refreshTiles() {
@@ -549,8 +660,8 @@ final class PanelView extends FrameLayout {
         // Keep the sheet within the screen; the notification list scrolls inside it.
         int max = MeasureSpec.getSize(h) - svc.navBarHeight();
         scroll.getLayoutParams().height = LayoutParams.WRAP_CONTENT;
-        sheet.measure(w, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
-        if (sheet.getMeasuredHeight() >= max) {
+        sheet.measure(w, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        if (sheet.getMeasuredHeight() > max) {
             int fixed = sheet.getMeasuredHeight() - scroll.getMeasuredHeight();
             scroll.getLayoutParams().height = Math.max(dp(80), max - fixed);
         }
@@ -812,34 +923,110 @@ final class PanelView extends FrameLayout {
                 .setInterpolator(new AccelerateInterpolator()).withEndAction(end);
     }
 
-    private float downY;
-    private boolean trackingSheet;
+    // ---------------------------------------------------------------- dragging
 
+    private static final int T_NONE = 0, T_IGNORE = 1, T_PROGRESS = 2, T_SLIDE = 3;
+    private int touchMode;
+    private float downX, downY, startProgress;
+    private VelocityTracker velocity;
+    private boolean openDrag;
+    private final Rect tmp = new Rect();
+
+    private boolean inside(View v, float x, float y) {
+        if (v.getVisibility() != VISIBLE || v.getWidth() == 0) return false;
+        tmp.set(0, 0, v.getWidth(), v.getHeight());
+        offsetDescendantRectToMyCoords(v, tmp);
+        return tmp.contains((int) x, (int) (y));
+    }
+
+    private float sheetBottom() {
+        return sheet.getBottom() + sheet.getTranslationY();
+    }
+
+    private void setSlide(float t) {
+        sheet.setTranslationY(t);
+        float h = Math.max(1, sheet.getHeight());
+        dim.setAlpha(Math.max(0f, Math.min(1f, 1f + t / h)));
+    }
+
+    /**
+     * The whole sheet can be dragged, not just its top: pull down anywhere (on the
+     * notification list once it is scrolled to the top) to expand, push up anywhere
+     * (once the list is at its end) to collapse, then to close. The panel follows the finger.
+     */
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        // Drag down on the top of the sheet expands it; drag up collapses, then closes.
-        float topZone = scroll.getTop() + sheet.getTranslationY();
+        if (openDrag) return true;
+        if (velocity == null) velocity = VelocityTracker.obtain();
+        velocity.addMovement(ev);
+        float x = ev.getX(), y = ev.getY();
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                downY = ev.getY();
-                trackingSheet = ev.getY() < topZone;
-                break;
-            case MotionEvent.ACTION_MOVE:
-                if (!trackingSheet) break;
-                float dy = ev.getY() - downY;
-                if (dy > dp(50) && !expanded) {
-                    trackingSheet = false;
-                    cancel(ev);
-                    setExpanded(true);
-                    return true;
-                }
-                if (dy < -dp(50)) {
-                    trackingSheet = false;
-                    cancel(ev);
-                    if (expanded) setExpanded(false); else svc.closePanel();
+                downX = x;
+                downY = y;
+                touchMode = (y > sheetBottom() || inside(brightness, x, y)) ? T_IGNORE : T_NONE;
+                if (touchMode == T_NONE && progressAnim != null) {
+                    // Catch the panel mid-animation.
+                    progressAnim.cancel();
+                    progressAnim = null;
+                    touchMode = T_PROGRESS;
+                    startProgress = progress;
                     return true;
                 }
                 break;
+            case MotionEvent.ACTION_MOVE: {
+                float dx = x - downX, dy = y - downY;
+                if (touchMode == T_NONE && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.2f) {
+                    boolean inList = inside(scroll, x, y);
+                    if (dy > 0 && progress < 1f && (!inList || !scroll.canScrollVertically(-1))) {
+                        touchMode = T_PROGRESS;
+                    } else if (dy < 0 && (!inList || !scroll.canScrollVertically(1))) {
+                        touchMode = progress > 0f ? T_PROGRESS : T_SLIDE;
+                    }
+                    if (touchMode != T_NONE) {
+                        if (touchMode == T_PROGRESS) {
+                            prepareExpand();
+                            startProgress = progress;
+                        }
+                        downY = y;
+                        cancel(ev);
+                        return true;
+                    }
+                }
+                if (touchMode == T_PROGRESS) {
+                    applyProgress(startProgress + (y - downY) / expandDistance());
+                    return true;
+                }
+                if (touchMode == T_SLIDE) {
+                    setSlide(Math.min(0f, y - downY));
+                    return true;
+                }
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                int mode = touchMode;
+                touchMode = T_NONE;
+                velocity.computeCurrentVelocity(1000);
+                float vy = velocity.getYVelocity();
+                velocity.recycle();
+                velocity = null;
+                if (mode == T_PROGRESS) {
+                    boolean open = Math.abs(vy) > dp(400) ? vy > 0 : progress > 0.5f;
+                    animateProgress(open);
+                    return true;
+                }
+                if (mode == T_SLIDE) {
+                    if (vy < -dp(400) || -sheet.getTranslationY() > sheet.getHeight() / 3f) {
+                        svc.closePanel();
+                    } else {
+                        sheet.animate().translationY(0).setDuration(180).setInterpolator(new DecelerateInterpolator());
+                        dim.animate().alpha(1f).setDuration(180);
+                    }
+                    return true;
+                }
+                break;
+            }
             default:
                 break;
         }
@@ -853,8 +1040,52 @@ final class PanelView extends FrameLayout {
         c.recycle();
     }
 
+    // ---- opening straight from the status bar swipe: the sheet follows the finger
+
+    void beginOpenDrag() {
+        openDrag = true;
+        requestFocus();
+        dim.setAlpha(0f);
+        sheet.setTranslationY(-getResources().getDisplayMetrics().heightPixels);
+    }
+
+    /** {@code dy} is how far the finger has moved down since the swipe began. */
+    void openDragTo(float dy) {
+        if (!openDrag) return;
+        float h = sheet.getHeight() > 0 ? sheet.getHeight() : getResources().getDisplayMetrics().heightPixels * 0.45f;
+        // The bottom edge of the panel stays under the finger.
+        float collapsedH = h - (qs.getHeight() - qs.getChildAt(0).getMeasuredHeight());
+        if (dy <= collapsedH) {
+            if (progress > 0) applyProgress(0);
+            setSlide(dy - collapsedH);
+        } else {
+            setSlide(0);
+            float p = (dy - collapsedH) / expandDistance();
+            if (p > 0) prepareExpand();
+            applyProgress(p);
+        }
+    }
+
+    void openRelease(float vy) {
+        if (!openDrag) return;
+        openDrag = false;
+        if (sheet.getTranslationY() < 0) {
+            if (vy < -dp(300)) {
+                svc.closePanel();
+                return;
+            }
+            sheet.animate().translationY(0).setDuration(200).setInterpolator(new DecelerateInterpolator(1.6f));
+            dim.animate().alpha(1f).setDuration(200);
+            if (vy > dp(1200)) animateProgress(true);
+            return;
+        }
+        boolean open = Math.abs(vy) > dp(400) ? vy > 0 : progress > 0.4f;
+        animateProgress(open);
+    }
+
     void expandNow() {
-        setExpanded(true);
+        prepareExpand();
+        settle(true);
     }
 
     @Override

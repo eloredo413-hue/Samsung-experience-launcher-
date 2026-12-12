@@ -151,6 +151,7 @@ public class PanelService extends AccessibilityService
         v.setOnTouchListener(new View.OnTouchListener() {
             float y0;
             boolean fired;
+            android.view.VelocityTracker vt;
 
             @Override
             public boolean onTouch(View view, MotionEvent ev) {
@@ -158,12 +159,31 @@ public class PanelService extends AccessibilityService
                     case MotionEvent.ACTION_DOWN:
                         y0 = ev.getRawY();
                         fired = false;
+                        if (vt != null) vt.recycle();
+                        vt = android.view.VelocityTracker.obtain();
+                        vt.addMovement(ev);
                         return true;
                     case MotionEvent.ACTION_MOVE:
+                        if (vt != null) vt.addMovement(ev);
                         if (!fired && ev.getRawY() - y0 > slop * 1.5f) {
                             fired = true;
-                            openPanel();
+                            openPanel(true);
                         }
+                        // The panel follows the finger for the rest of this swipe.
+                        if (fired && panel != null) panel.openDragTo(ev.getRawY() - y0);
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        float vy = 0;
+                        if (vt != null) {
+                            vt.addMovement(ev);
+                            vt.computeCurrentVelocity(1000);
+                            vy = vt.getYVelocity();
+                            vt.recycle();
+                            vt = null;
+                        }
+                        if (fired && panel != null) panel.openRelease(vy);
+                        fired = false;
                         return true;
                     default:
                         return true;
@@ -179,6 +199,10 @@ public class PanelService extends AccessibilityService
     }
 
     void openPanel() {
+        openPanel(false);
+    }
+
+    void openPanel(boolean fromSwipe) {
         KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
         if (km != null && km.isKeyguardLocked()) {
             // Keep notification contents private: use the system panel on the lock screen.
@@ -196,7 +220,7 @@ public class PanelService extends AccessibilityService
             return;
         }
         panel = p;
-        p.animateIn();
+        if (fromSwipe) p.beginOpenDrag(); else p.animateIn();
     }
 
     void closePanel() {
