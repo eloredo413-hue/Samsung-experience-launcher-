@@ -70,6 +70,17 @@ CONTEXT_CALLS = {
     ("startForegroundService", "Landroid/content/Intent;"),
     ("stopService", "Landroid/content/Intent;"),
     ("unbindService", "Landroid/content/ServiceConnection;"),
+    # Broadcasting to all users needs INTERACT_ACROSS_USERS, which only system apps hold.
+    ("sendBroadcastAsUser", "Landroid/content/Intent;Landroid/os/UserHandle;"),
+    ("sendBroadcastAsUser", "Landroid/content/Intent;Landroid/os/UserHandle;Ljava/lang/String;"),
+    ("sendStickyBroadcastAsUser", "Landroid/content/Intent;Landroid/os/UserHandle;"),
+    ("removeStickyBroadcastAsUser", "Landroid/content/Intent;Landroid/os/UserHandle;"),
+    ("sendOrderedBroadcastAsUser",
+     "Landroid/content/Intent;Landroid/os/UserHandle;Ljava/lang/String;Landroid/content/BroadcastReceiver;"
+     "Landroid/os/Handler;ILjava/lang/String;Landroid/os/Bundle;"),
+    ("registerReceiverAsUser",
+     "Landroid/content/BroadcastReceiver;Landroid/os/UserHandle;Landroid/content/IntentFilter;"
+     "Ljava/lang/String;Landroid/os/Handler;"),
 }
 FRAMEWORK_CONTEXTS = {
     "Landroid/content/Context;", "Landroid/content/ContextWrapper;", "Landroid/view/ContextThemeWrapper;",

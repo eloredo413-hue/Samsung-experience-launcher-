@@ -29,6 +29,8 @@ public class ExperienceService extends PanelService {
     static final String KEY_RECENTS = "se_recents", KEY_POWER = "se_power_menu";
     private static final String SYSTEMUI = "com.android.systemui";
 
+    /** The same dim Recents and the power menu draw, so the nav bar blends in. */
+    private static final int RECENTS_TINT = 0xB4000000, POWER_TINT = 0xC80B0E13;
     private NavController nav;
     private RecentApps recents;
     private WindowManager wm;
@@ -116,6 +118,18 @@ public class ExperienceService extends PanelService {
         return lp;
     }
 
+    private int screenW() {
+        Point p = new Point();
+        wm.getDefaultDisplay().getRealSize(p);
+        return p.x;
+    }
+
+    private int screenH() {
+        Point p = new Point();
+        wm.getDefaultDisplay().getRealSize(p);
+        return p.y;
+    }
+
     private void removeQuietly(View v) {
         if (v == null || wm == null) return;
         try {
@@ -181,12 +195,14 @@ public class ExperienceService extends PanelService {
         }
         recentsView = v;
         v.animateIn();
+        if (nav != null) nav.setOverlayTint(RECENTS_TINT);
     }
 
     private void closeRecents() {
         final RecentsView v = recentsView;
         if (v == null) return;
         recentsView = null;
+        if (nav != null) nav.setOverlayTint(powerView != null ? POWER_TINT : 0);
         v.animateOut(new Runnable() {
             @Override public void run() {
                 removeQuietly(v);
@@ -265,7 +281,7 @@ public class ExperienceService extends PanelService {
             @Override public void dismiss() {
                 closePowerMenu(true);
             }
-        }, false);
+        }, false, RecentsView.wallpaperFor(this, screenW(), screenH()));
         v.setAvailable(PowerMenuView.EMERGENCY, findSystemUi(POWER_TEXT[2]) != null);
         try {
             wm.addView(v, fullScreen("ExperiencePowerMenu"));
@@ -274,6 +290,7 @@ public class ExperienceService extends PanelService {
         }
         powerView = v;
         v.animateIn();
+        if (nav != null) nav.setOverlayTint(POWER_TINT);
     }
 
     /**
@@ -298,6 +315,7 @@ public class ExperienceService extends PanelService {
         if (v == null) return;
         powerView = null;
         powerConfirmed = false;
+        if (nav != null) nav.setOverlayTint(recentsView != null ? RECENTS_TINT : 0);
         v.animateOut(new Runnable() {
             @Override public void run() {
                 removeQuietly(v);

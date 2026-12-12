@@ -80,16 +80,19 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
     private void showLetters() {
         mode = 0;
         if (view != null) view.setRows(Layouts.qwerty(numberRow), false);
+        updateSuggestions();
     }
 
     private void showSymbols() {
         mode = 1;
         if (view != null) view.setRows(Layouts.symbols(symPage), false);
+        updateSuggestions();
     }
 
     private void showNumbers() {
         mode = 2;
         if (view != null) view.setRows(Layouts.numpad(phoneField), false);
+        updateSuggestions();
     }
 
     private void showEmoji() {
@@ -100,6 +103,7 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
         if (view != null) {
             view.setRows(Layouts.emoji(list, emojiPage, emojiCat), true);
             view.setEmojiPaging(emojiPage, pages);
+            view.setSuggestions(null);
         }
     }
 
@@ -121,20 +125,23 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
     }
 
     @Override
-    public void onEmojiSwipe(int dir) {
-        if (mode != 3) return;
+    public boolean onEmojiSwipe(int dir) {
+        if (mode != 3) return false;
         int pages = Layouts.emojiPages(emojiList());
         int next = emojiPage + dir;
         if (next < 0 || next >= pages) {
             // Past the last page, move on to the next category, like the Samsung keyboard.
             int cat = emojiCat + dir;
-            if (cat < 0 || cat >= Layouts.EMOJI_CATS.length) return;
+            if (cat < 0 || cat >= Layouts.EMOJI_CATS.length) return false;
+            if (cat == 0) loadRecent();
+            if (cat == 0 && recent.isEmpty()) return false;
             emojiCat = cat;
             emojiPage = dir > 0 ? 0 : Layouts.emojiPages(emojiList()) - 1;
         } else {
             emojiPage = next;
         }
         showEmoji();
+        return true;
     }
 
     private void setShift(int s) {
@@ -157,6 +164,7 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
     public void onUpdateSelection(int os, int oe, int ns, int ne, int cs, int ce) {
         super.onUpdateSelection(os, oe, ns, ne, cs, ce);
         updateAutoCap();
+        updateSuggestions();
     }
 
     private void feedback() {
@@ -180,6 +188,7 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
                 if (ic == null) return;
                 String t = k.text;
                 if (k.isLetter() && shift > 0) t = t.toUpperCase();
+                if (!k.isLetter() && mode == 0 && words != null) words.learn(currentWord());
                 if (k.isSpace() && doubleSpace && mode == 0) {
                     CharSequence before = ic.getTextBeforeCursor(2, 0);
                     if (before != null && before.length() == 2 && before.charAt(1) == ' '
@@ -289,7 +298,97 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
 
     @Override
     public void onToolbar(int button) {
-        // The Samsung Experience keyboard has no toolbar; kept for the view's interface.
+        feedback();
+        if (button >= KeyboardView.TB_SUGGEST && button < KeyboardView.TB_SUGGEST + 3) {
+            pickSuggestion(button - KeyboardView.TB_SUGGEST);
+            return;
+        }
+        switch (button) {
+            case KeyboardView.TB_NUMBERS: // the toolbar / words switch
+                wordsOff = !wordsOff;
+                updateSuggestions();
+                break;
+            case KeyboardView.TB_EMOJI:
+            case KeyboardView.TB_STICKER:
+            case KeyboardView.TB_GIF:
+                // Stickers and GIFs need Samsung's online service; both open the emoji panel.
+                if (mode == 3) {
+                    if (numericField) showNumbers(); else showLetters();
+                    updateAutoCap();
+                } else {
+                    loadRecent();
+                    emojiCat = recent.isEmpty() ? 1 : 0;
+                    emojiPage = 0;
+                    showEmoji();
+                }
+                break;
+            case KeyboardView.TB_VOICE:
+                startVoiceTyping();
+                break;
+            case KeyboardView.TB_SETTINGS:
+                openSettings();
+                break;
+            case KeyboardView.TB_HIDE:
+                requestHideSelf(0);
+                break;
+            default:
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------ word suggestions
+
+    private Words words;
+    private boolean wordsOff;
+
+    /** The letters right before the cursor (the word being typed). */
+    private String currentWord() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return "";
+        CharSequence before = ic.getTextBeforeCursor(32, 0);
+        if (before == null) return "";
+        int i = before.length();
+        while (i > 0) {
+            char ch = before.charAt(i - 1);
+            if (Character.isLetter(ch) || ch == '\'') i--; else break;
+        }
+        return before.subSequence(i, before.length()).toString();
+    }
+
+    private boolean wordsAllowed() {
+        EditorInfo info = getCurrentInputEditorInfo();
+        if (info == null) return false;
+        int cls = info.inputType & InputType.TYPE_MASK_CLASS;
+        int var = info.inputType & InputType.TYPE_MASK_VARIATION;
+        return cls == InputType.TYPE_CLASS_TEXT
+                && var != InputType.TYPE_TEXT_VARIATION_PASSWORD
+                && var != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                && var != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                && var != InputType.TYPE_TEXT_VARIATION_URI
+                && var != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                && (info.inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0;
+    }
+
+    /** SE9: the toolbar while idle, three words while a word is being typed. */
+    private void updateSuggestions() {
+        if (view == null) return;
+        if (words == null) words = new Words(this);
+        String w = mode == 0 && !wordsOff && wordsAllowed() ? currentWord() : "";
+        view.setSuggestions(w.isEmpty() ? null : words.suggest(w));
+    }
+
+    private void pickSuggestion(int i) {
+        InputConnection ic = getCurrentInputConnection();
+        String w = currentWord();
+        String[] s = words == null ? null : words.suggest(w);
+        if (ic == null || s == null || i >= s.length || s[i].isEmpty()) return;
+        ic.beginBatchEdit();
+        ic.deleteSurroundingText(w.length(), 0);
+        ic.commitText(s[i] + " ", 1);
+        ic.endBatchEdit();
+        words.learn(s[i]);
+        if (shift == 1) setShift(0);
+        updateAutoCap();
     }
 
     /** Switches to a voice input method (such as Google voice typing) if one is enabled. */

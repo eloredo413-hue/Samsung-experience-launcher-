@@ -52,8 +52,24 @@ final class PowerMenuView extends View {
     private boolean confirmed, closing;
     private final boolean[] available = {true, true, true};
 
-    PowerMenuView(Context c, Listener l, boolean emergencyOn) {
+    private final android.graphics.Bitmap blurred;
+    private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    PowerMenuView(Context c, Listener l, boolean emergencyOn, android.graphics.Bitmap wallpaper) {
         super(c);
+        // A tiny copy stretched back up with filtering: a cheap blur of the wallpaper,
+        // which also hides One UI's own menu underneath.
+        android.graphics.Bitmap b = null;
+        if (wallpaper != null) {
+            try {
+                android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(wallpaper,
+                        Math.max(1, wallpaper.getWidth() / 24), Math.max(1, wallpaper.getHeight() / 24), true);
+                b = android.graphics.Bitmap.createScaledBitmap(small,
+                        Math.max(1, wallpaper.getWidth() / 4), Math.max(1, wallpaper.getHeight() / 4), true);
+            } catch (Throwable ignored) {
+            }
+        }
+        blurred = b;
         listener = l;
         this.emergencyOn = emergencyOn;
         dp = c.getResources().getDisplayMetrics().density;
@@ -139,7 +155,13 @@ final class PowerMenuView extends View {
     @Override
     protected void onDraw(Canvas c) {
         // One UI blurs the screen behind its menu; this darkens it like Samsung Experience did.
-        c.drawColor(Color.argb(Math.round(0xE0 * enter), 0x0B, 0x0E, 0x13));
+        if (blurred != null) {
+            bmp.setAlpha(Math.round(255 * enter));
+            c.drawBitmap(blurred, null, new RectF(0, 0, getWidth(), getHeight()), bmp);
+            c.drawColor(Color.argb(Math.round(0xC8 * enter), 0x0B, 0x0E, 0x13));
+        } else {
+            c.drawColor(Color.argb(Math.round(0xF4 * enter), 0x0B, 0x0E, 0x13));
+        }
         for (int i = 0; i < 3; i++) {
             if (!available[i]) continue;
             float a = enter;

@@ -61,7 +61,13 @@ public final class NavController implements SharedPreferences.OnSharedPreference
     private WindowManager wm;
     private NavBarView bar;
     private WindowManager.LayoutParams lp;
-    private boolean fullscreen, imeOpen, onHome;
+    private boolean fullscreen, imeOpen, onHome, drawerOpen, keyguard;
+    private int overlayTint;
+    private Bitmap lockWallpaper;
+    private boolean lockChecked;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    /** The SE Home app drawer's dim, measured from a screenshot (wallpaper at 46% under a dark navy). */
+    private static final int DRAWER_TINT = 0x8A10121A;
     private String homePackage;
     private Bitmap wallpaper; // scaled and cropped to the screen, for the home screen look
     private BroadcastReceiver receiver;
@@ -92,13 +98,21 @@ public final class NavController implements SharedPreferences.OnSharedPreference
             @Override public void onReceive(Context c, Intent i) {
                 if (Intent.ACTION_WALLPAPER_CHANGED.equals(i.getAction())) {
                     wallpaper = null;
+                    lockWallpaper = null;
+                    lockChecked = false;
                     updateHome();
                 } else {
+                    // Screen on/off, unlocked: the lock screen came or went.
                     homePackage = findHomePackage();
+                    updateHome();
                 }
             }
         };
-        svc.registerReceiver(receiver, new IntentFilter(Intent.ACTION_WALLPAPER_CHANGED));
+        IntentFilter f = new IntentFilter(Intent.ACTION_WALLPAPER_CHANGED);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        svc.registerReceiver(receiver, f);
         addBar();
     }
 
@@ -249,13 +263,84 @@ public final class NavController implements SharedPreferences.OnSharedPreference
 
     // ---- home screen: wallpaper behind the bar, white buttons
 
+    /**
+     * The bar shows the wallpaper (white buttons) wherever the screen above it does:
+     * the home screen, the app drawer (dimmed), the lock screen and the combined app's
+     * Recents and power menu (dimmed to match them).
+     */
     private void updateHome() {
         if (bar == null) return;
-        boolean home = onHome && prefs(svc).getBoolean("home_wallpaper", true);
-        bar.setHome(home, home ? wallpaperStrip() : null);
+        if (!prefs(svc).getBoolean("home_wallpaper", true)) {
+            bar.setHome(false, null);
+            return;
+        }
+        keyguard = isKeyguard();
+        if (overlayTint != 0) {
+            bar.setHome(true, wallpaperStrip(false));
+            bar.setTint(overlayTint, true);
+        } else if (keyguard) {
+            bar.setHome(true, wallpaperStrip(true));
+            bar.setTint(0, false);
+        } else if (onHome) {
+            bar.setHome(true, wallpaperStrip(false));
+            bar.setTint(drawerOpen ? DRAWER_TINT : 0, true);
+        } else {
+            bar.setHome(false, null);
+            bar.setTint(0, false);
+        }
     }
 
-    private Bitmap wallpaperStrip() {
+    private boolean isKeyguard() {
+        try {
+            android.app.KeyguardManager km = (android.app.KeyguardManager) svc.getSystemService(Context.KEYGUARD_SERVICE);
+            return km != null && km.isKeyguardLocked() && "com.android.systemui".equals(topPackage);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Set by the combined app while its Recents or power menu covers the screen (0 = none). */
+    public void setOverlayTint(int color) {
+        overlayTint = color;
+        updateHome();
+    }
+
+    // ---- app drawer: SE Home has no accessibility event for it, so look for its search bar
+
+    private final Runnable drawerCheck = new Runnable() {
+        @Override public void run() {
+            boolean open = false;
+            try {
+                android.view.accessibility.AccessibilityNodeInfo root = svc.getRootInActiveWindow();
+                if (root != null && homePackage != null && homePackage.equals(String.valueOf(root.getPackageName()))) {
+                    for (String id : new String[]{"apps_searchbar_container", "apps_page_indicator"}) {
+                        List<android.view.accessibility.AccessibilityNodeInfo> ns =
+                                root.findAccessibilityNodeInfosByViewId(homePackage + ":id/" + id);
+                        if (ns == null) continue;
+                        for (android.view.accessibility.AccessibilityNodeInfo n : ns) {
+                            Rect b = new Rect();
+                            n.getBoundsInScreen(b);
+                            if (n.isVisibleToUser() && b.width() > 0 && b.height() > 0 && b.top < screen().y / 2) {
+                                open = true;
+                            }
+                        }
+                        if (open) break;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            if (open != drawerOpen) {
+                drawerOpen = open;
+                updateHome();
+            }
+        }
+    };
+
+    private Bitmap wallpaperStrip(boolean lock) {
+        if (lock) {
+            Bitmap l = lockStrip();
+            if (l != null) return l;
+        }
         try {
             Point s = screen();
             if (wallpaper == null || wallpaper.getWidth() != s.x || wallpaper.getHeight() != s.y) {
@@ -280,6 +365,36 @@ public final class NavController implements SharedPreferences.OnSharedPreference
         }
     }
 
+    /** The lock screen's own wallpaper, when it has one (null when it uses the home one). */
+    private Bitmap lockStrip() {
+        try {
+            if (!lockChecked) {
+                lockChecked = true;
+                android.os.ParcelFileDescriptor pfd =
+                        WallpaperManager.getInstance(svc).getWallpaperFile(WallpaperManager.FLAG_LOCK);
+                if (pfd != null) {
+                    Bitmap src = android.graphics.BitmapFactory.decodeFileDescriptor(pfd.getFileDescriptor());
+                    pfd.close();
+                    if (src != null) {
+                        Point s = screen();
+                        Bitmap b = Bitmap.createBitmap(s.x, s.y, Bitmap.Config.ARGB_8888);
+                        Canvas c = new Canvas(b);
+                        float scale = Math.max(s.x / (float) src.getWidth(), s.y / (float) src.getHeight());
+                        int w = Math.round(src.getWidth() * scale), h = Math.round(src.getHeight() * scale);
+                        int left = (s.x - w) / 2, top = (s.y - h) / 2;
+                        c.drawBitmap(src, null, new Rect(left, top, left + w, top + h), null);
+                        lockWallpaper = b;
+                    }
+                }
+            }
+            if (lockWallpaper == null) return null;
+            Rect r = barRect();
+            return Bitmap.createBitmap(lockWallpaper, r.left, r.top, r.width(), r.height());
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
     private boolean isActivity(String pkg, String cls) {
         if (pkg == null || cls == null) return false;
         try {
@@ -290,19 +405,39 @@ public final class NavController implements SharedPreferences.OnSharedPreference
         }
     }
 
+    private String topPackage;
+
     public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            String pkg = e.getPackageName() != null ? e.getPackageName().toString() : null;
+        String pkg = e.getPackageName() != null ? e.getPackageName().toString() : null;
+        int type = e.getEventType();
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             String cls = e.getClassName() != null ? e.getClassName().toString() : null;
+            if ("com.android.systemui".equals(pkg)) {
+                topPackage = pkg;
+                if (isKeyguard() != keyguard) updateHome();
+            }
             if (isActivity(pkg, cls)) {
+                topPackage = pkg;
                 boolean home = pkg.equals(homePackage);
-                if (home != onHome) {
+                if (home != onHome || keyguard) {
                     onHome = home;
+                    if (!home) drawerOpen = false;
                     updateHome();
                 }
             }
         }
-        updateVisibility();
+        // The drawer opening or closing changes the launcher's content; check shortly after.
+        if (onHome && pkg != null && pkg.equals(homePackage)
+                && (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || type == AccessibilityEvent.TYPE_VIEW_SCROLLED
+                || type == AccessibilityEvent.TYPE_ANNOUNCEMENT)) {
+            handler.removeCallbacks(drawerCheck);
+            handler.postDelayed(drawerCheck, 90);
+        }
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            updateVisibility();
+        }
     }
 
     public void onConfigurationChanged(Configuration c) {
@@ -332,6 +467,7 @@ public final class NavController implements SharedPreferences.OnSharedPreference
     }
 
     public void stop() {
+        handler.removeCallbacksAndMessages(null);
         prefs(svc).unregisterOnSharedPreferenceChangeListener(this);
         try {
             svc.unregisterReceiver(receiver);

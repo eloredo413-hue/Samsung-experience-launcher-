@@ -17,6 +17,8 @@ final class Layouts {
         final float weight;
         int longCode;
         boolean selected;
+        /** False when the hint is only for holding the key (SE9 shows none with the number row on). */
+        boolean showHint = true;
         float x, y, w, h;
 
         Key(String label, String text, String hint, int code, float weight) {
@@ -50,15 +52,13 @@ final class Layouts {
     }
 
     /**
-     * Bottom row as on the Samsung Experience keyboard (Galaxy S6/S7):
-     * [!#☺] [settings] [,] [ English (US) ] [.] [enter] on letters,
-     * [ABC] [☺] [,] [ space ] [.] [enter] on symbols.
+     * Bottom row as on the Samsung Experience 9 keyboard:
+     * [!#1] [,] [ English (US) ] [.] [enter]; emoji and settings live in the toolbar.
      */
     private static List<Key> bottomRow(int switchCode, String switchLabel) {
-        Key second = switchCode == SYM ? fn(SETTINGS, "", 1.05f) : fn(EMOJI, "", 1.05f);
         return new ArrayList<>(Arrays.asList(
-                fn(switchCode, switchLabel, 1.35f), second, ch(",", null), space(4.15f), ch(".", null),
-                fn(ENTER, "", 1.35f)));
+                fn(switchCode, switchLabel, 1.5f), ch(",", null), space(5f), ch(".", null),
+                fn(ENTER, "", 1.5f)));
     }
 
     static List<List<Key>> qwerty(boolean numberRow) {
@@ -74,7 +74,11 @@ final class Layouts {
         bottom.add(0, fn(SHIFT, "", 1.5f));
         bottom.add(fn(DEL, "", 1.5f));
         rows.add(bottom);
-        rows.add(bottomRow(SYM, "!#"));
+        // Hold a letter for its symbol. SE9 draws these only when there is no number row.
+        if (numberRow) {
+            for (List<Key> row : rows) for (Key k : row) k.showHint = false;
+        }
+        rows.add(bottomRow(SYM, "!#1"));
         return rows;
     }
 

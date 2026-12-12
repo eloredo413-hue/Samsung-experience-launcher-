@@ -1,6 +1,7 @@
 package com.sehome.keyboard;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -21,12 +22,15 @@ final class KeyboardView extends View {
         void onDelete();
         void onShift();
         void onToolbar(int button);
-        void onEmojiSwipe(int dir);
+        /** @return false when there is no page that way (the grid springs back). */
+        boolean onEmojiSwipe(int dir);
     }
 
     static final int TB_EMOJI = 0, TB_SETTINGS = 1, TB_HIDE = 2, TB_NUMBERS = 3, TB_STICKER = 4, TB_GIF = 5, TB_VOICE = 6;
     /** Toolbar order, as on the Samsung Experience 9 keyboard. */
     private static final int[] TOOLBAR = {TB_NUMBERS, TB_EMOJI, TB_STICKER, TB_GIF, TB_VOICE, TB_SETTINGS, TB_HIDE};
+    /** Suggestion slots in the toolbar's word mode: TB_SUGGEST + 0..2. */
+    static final int TB_SUGGEST = 10;
     static final int ENTER_RETURN = 0, ENTER_SEARCH = 1, ENTER_TEXT = 2;
 
     private final Listener listener;
@@ -44,6 +48,11 @@ final class KeyboardView extends View {
     private String spaceLabel = "English (US)";
     private boolean emojiMode, dark;
     private float swipeX, swipeY;
+    // Emoji pages: the grid follows the finger, then the old page slides out as the new one slides in.
+    private boolean pageDragging;
+    private float pageDx, snapX;
+    private Bitmap pageSnap;
+    private android.animation.ValueAnimator pageAnim;
 
     private Layouts.Key pressed;
     private int pressedPointer = -1;
@@ -66,12 +75,13 @@ final class KeyboardView extends View {
     void setTheme(boolean dark) {
         this.dark = dark;
         if (dark) {
-            bg = 0xFF1C1C1E; keyColor = 0xFF3A3A3D; fnColor = 0xFF3A3A3D; textColor = 0xFFF2F2F2;
+            bg = 0xFF1C1C1E; keyColor = 0xFF3A3A3D; fnColor = 0xFF2C2C2F; textColor = 0xFFF2F2F2;
             hintColor = 0xFF9A9A9E; shadowColor = 0x66000000; iconColor = 0xFFBDBDC2;
         } else {
             // Measured from Samsung Experience 9 screen recordings.
             // Flat light keys on a light grey board; function keys look the same as letters.
-            bg = 0xFFE4E6E8; keyColor = 0xFFFBFBFB; fnColor = 0xFFFBFBFB; textColor = 0xFF1F1F1F;
+            // Measured from the Samsung Experience 9 keyboard: white letters, grey function keys.
+            bg = 0xFFDCDDE0; keyColor = 0xFFFAFAFA; fnColor = 0xFFE9EAED; textColor = 0xFF1F1F1F;
             hintColor = 0xFFA2A2A2; shadowColor = 0x10000000; iconColor = 0xFF3C3C3C;
         }
         accent = 0xFF3A9AD9;
@@ -85,6 +95,17 @@ final class KeyboardView extends View {
         requestLayout();
         layoutKeys();
         invalidate();
+    }
+
+    private String[] suggestions; // non-null: the toolbar shows words, as SE9 does while typing
+
+    void setSuggestions(String[] words) {
+        suggestions = words;
+        invalidate();
+    }
+
+    boolean showingSuggestions() {
+        return suggestions != null;
     }
 
     void setShift(int s) { shift = s; invalidate(); }
@@ -101,9 +122,9 @@ final class KeyboardView extends View {
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
         int w = MeasureSpec.getSize(wSpec);
-        // No toolbar: the Samsung Experience keyboard is just the keys (filmed on a Galaxy S6).
-        toolbarH = 0;
-        int h = Math.round(5 * 51 * dp + 6 * dp);
+        // Samsung Experience 9: a toolbar (or word suggestions) above five rows of keys.
+        toolbarH = 42 * dp;
+        int h = Math.round(toolbarH + 5 * 49 * dp + 6 * dp);
         setMeasuredDimension(w, h);
     }
 
@@ -143,13 +164,23 @@ final class KeyboardView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        c.drawColor(emojiMode && !dark ? 0xFFFFFFFF : bg);
+        c.drawColor(bg);
+        if (emojiMode && !dark) {
+            fillPaint.setColor(0xFFFFFFFF);
+            c.drawRect(0, toolbarH, getWidth(), getHeight(), fillPaint);
+        }
         if (toolbarH > 0) drawToolbar(c);
         if (rows == null) return;
         if (emojiMode) drawEmojiDots(c);
-        for (List<Layouts.Key> row : rows) {
-            for (Layouts.Key k : row) {
-                if (k.code != Layouts.SPACER) drawKey(c, k);
+        if (emojiMode) {
+            drawEmojiGrid(c);
+            List<Layouts.Key> bar = rows.get(rows.size() - 1);
+            for (Layouts.Key k : bar) if (k.code != Layouts.SPACER) drawKey(c, k);
+        } else {
+            for (List<Layouts.Key> row : rows) {
+                for (Layouts.Key k : row) {
+                    if (k.code != Layouts.SPACER) drawKey(c, k);
+                }
             }
         }
         if (pressed != null && pressed.code == Layouts.CHAR && !pressed.isSpace()) drawPreview(c, pressed);
@@ -163,40 +194,76 @@ final class KeyboardView extends View {
         float cy = toolbarH / 2f;
         float s = 24 * dp;
         float slot = toolbarSlot();
-        for (int i = 0; i < TOOLBAR.length; i++) {
-            float cx = slot * i + slot / 2f;
-            int b = TOOLBAR[i];
-            int col = (b == TB_EMOJI && emojiMode) ? accent : (b == TB_HIDE ? 0xFF8A8A8E : iconColor);
-            switch (b) {
-                case TB_NUMBERS: drawTCircle(c, cx, cy, s, col); break;
-                case TB_EMOJI: drawSmiley(c, cx, cy, s, col); break;
-                case TB_STICKER: drawSticker(c, cx, cy, s, col); break;
-                case TB_GIF: drawGif(c, cx, cy, s, col); break;
-                case TB_VOICE: drawMic(c, cx, cy, s, col); break;
-                case TB_SETTINGS: drawGear(c, cx, cy, s, col); break;
-                default: drawChevronDown(c, cx, cy, s * 0.8f, col); break;
+        boolean words = suggestions != null && !emojiMode;
+        // The mode button: circling arrows around a "T" (toolbar) or a smiley (words).
+        drawTCircle(c, slot / 2f, cy, s, iconColor, words);
+        stroke(dark ? 0xFF4A4A4E : 0xFFBFC1C5, 1 * dp);
+        c.drawLine(slot - 0.5f * dp, cy - 11 * dp, slot - 0.5f * dp, cy + 11 * dp, strokePaint);
+        if (words) {
+            float colW = slot * 5 / 3f;
+            for (int i = 0; i < 3; i++) {
+                String w = i < suggestions.length ? suggestions[i] : null;
+                if (w == null || w.isEmpty()) continue;
+                float cx = slot + colW * i + colW / 2f;
+                textPaint.setTypeface(Typeface.DEFAULT);
+                float size = 17;
+                textPaint.setTextSize(size * dp);
+                while (textPaint.measureText(w) > colW - 8 * dp && size > 11) {
+                    size -= 1;
+                    textPaint.setTextSize(size * dp);
+                }
+                label(c, w, cx, cy, size, textColor, false);
             }
-            if (b == TB_NUMBERS) {
-                stroke(0xFFB9BCC0, 1 * dp);
-                c.drawLine(slot - 0.5f * dp, cy - 11 * dp, slot - 0.5f * dp, cy + 11 * dp, strokePaint);
+            drawChevronDown(c, slot * 6 + slot / 2f, cy, s * 0.8f, iconColor);
+        } else {
+            for (int i = 1; i < TOOLBAR.length; i++) {
+                float cx = slot * i + slot / 2f;
+                int b = TOOLBAR[i];
+                int col = (b == TB_EMOJI && emojiMode) ? accent : (b == TB_HIDE ? 0xFF9A9A9E : iconColor);
+                switch (b) {
+                    case TB_EMOJI: drawSmiley(c, cx, cy, s, col); break;
+                    case TB_STICKER: drawSticker(c, cx, cy, s, col); break;
+                    case TB_GIF: drawGif(c, cx, cy, s, col); break;
+                    case TB_VOICE: drawMic(c, cx, cy, s, col); break;
+                    case TB_SETTINGS: drawGear(c, cx, cy, s, col); break;
+                    default: drawChevronDown(c, cx, cy, s * 0.8f, col); break;
+                }
             }
         }
+        fillPaint.setColor(dark ? 0xFF2C2C2E : 0xFFCDCFD2);
+        c.drawRect(0, toolbarH - 1, getWidth(), toolbarH, fillPaint);
     }
 
     private int toolbarButtonAt(float x) {
         int i = (int) (x / toolbarSlot());
-        return i >= 0 && i < TOOLBAR.length ? TOOLBAR[i] : -1;
+        if (i < 0 || i >= TOOLBAR.length) return -1;
+        if (suggestions != null && !emojiMode && i >= 1 && i <= 5) {
+            int col = (int) ((x - toolbarSlot()) / (toolbarSlot() * 5 / 3f));
+            return TB_SUGGEST + Math.max(0, Math.min(2, col));
+        }
+        return TOOLBAR[i];
     }
 
-    private void drawTCircle(Canvas c, float cx, float cy, float s, int color) {
+    private void drawTCircle(Canvas c, float cx, float cy, float s, int color, boolean smiley) {
         float u = s / 24f;
-        stroke(color, 1.4f * dp);
-        c.drawArc(new RectF(cx - 9 * u, cy - 9 * u, cx + 9 * u, cy + 9 * u), 300, 290, false, strokePaint);
+        stroke(color, 1.3f * dp);
+        // Two arcs chasing each other, arrow heads at their ends.
+        RectF o = new RectF(cx - 10 * u, cy - 10 * u, cx + 10 * u, cy + 10 * u);
+        c.drawArc(o, 200, 130, false, strokePaint);
+        c.drawArc(o, 20, 130, false, strokePaint);
         Path p = new Path();
-        p.moveTo(cx + 2 * u, cy - 9.8f * u); p.lineTo(cx + 5 * u, cy - 7.6f * u); p.lineTo(cx + 2.4f * u, cy - 5.3f * u);
+        p.moveTo(cx + 5.5f * u, cy - 10.5f * u); p.lineTo(cx + 8.2f * u, cy - 6.2f * u); p.lineTo(cx + 3.3f * u, cy - 5.6f * u);
+        p.moveTo(cx - 5.5f * u, cy + 10.5f * u); p.lineTo(cx - 8.2f * u, cy + 6.2f * u); p.lineTo(cx - 3.3f * u, cy + 5.6f * u);
         c.drawPath(p, strokePaint);
-        c.drawLine(cx - 3.6f * u, cy - 4 * u, cx + 3.6f * u, cy - 4 * u, strokePaint);
-        c.drawLine(cx, cy - 4 * u, cx, cy + 5 * u, strokePaint);
+        if (smiley) {
+            fillPaint.setColor(color);
+            c.drawCircle(cx - 2.6f * u, cy - 2 * u, 1.1f * u, fillPaint);
+            c.drawCircle(cx + 2.6f * u, cy - 2 * u, 1.1f * u, fillPaint);
+            c.drawArc(new RectF(cx - 3.6f * u, cy - 1.5f * u, cx + 3.6f * u, cy + 3.8f * u), 20, 140, false, strokePaint);
+        } else {
+            c.drawLine(cx - 3.6f * u, cy - 4 * u, cx + 3.6f * u, cy - 4 * u, strokePaint);
+            c.drawLine(cx, cy - 4 * u, cx, cy + 5 * u, strokePaint);
+        }
     }
 
     private void drawSticker(Canvas c, float cx, float cy, float s, int color) {
@@ -241,7 +308,7 @@ final class KeyboardView extends View {
     private void drawKey(Canvas c, Layouts.Key k) {
         boolean fn = k.code < 0;
         boolean isPressed = k == pressed;
-        float padX = 2.6f * dp, padY = 3.2f * dp;
+        float padX = 3.2f * dp, padY = 3.4f * dp;
         RectF r = new RectF(k.x + padX, k.y + padY, k.x + k.w - padX, k.y + k.h - padY);
         float radius = 4.5f * dp;
         if (emojiMode && drawEmojiPanelKey(c, k, r, isPressed)) return;
@@ -268,17 +335,6 @@ final class KeyboardView extends View {
             case Layouts.EMOJI:
                 drawSmiley(c, cx, cy, 21 * dp, iconColor);
                 return;
-            case Layouts.SYM: {
-                // "!#" followed by a drawn smiley (a "☺" character would turn into a colour emoji).
-                textPaint.setTypeface(Typeface.DEFAULT);
-                textPaint.setTextSize(16 * dp);
-                textPaint.setColor(fg);
-                textPaint.setTextAlign(Paint.Align.RIGHT);
-                c.drawText("!#", cx + 1 * dp, cy + 5.5f * dp, textPaint);
-                textPaint.setTextAlign(Paint.Align.CENTER);
-                drawSmiley(c, cx + 9.5f * dp, cy, 15 * dp, fg);
-                return;
-            }
             case Layouts.ENTER:
                 if (enterKind == ENTER_SEARCH) drawSearch(c, cx, cy, 20 * dp, fg);
                 else if (enterKind == ENTER_TEXT) label(c, enterText, cx, cy, 14, fg, true);
@@ -299,10 +355,10 @@ final class KeyboardView extends View {
         if (k.isLetter() && shift > 0) text = text.toUpperCase();
         float size = k.label.length() > 1 ? 17 : 20.5f;
         // Comma and full stop sit low on the key, as on the Samsung keyboard.
-        if (k.hint == null && (",".equals(text) || ".".equals(text))) cy += 6 * dp;
+        if (k.hint == null && (",".equals(text) || ".".equals(text))) cy += 4 * dp;
         // Letters drop a little to make room for the symbol above them.
-        label(c, text, cx, k.hint != null ? cy + 2.5f * dp : cy, size, fg, false);
-        if (k.hint != null) {
+        label(c, text, cx, k.hint != null && k.showHint ? cy + 2.5f * dp : cy, size, fg, false);
+        if (k.hint != null && k.showHint) {
             textPaint.setTypeface(Typeface.DEFAULT);
             textPaint.setTextSize(9 * dp);
             textPaint.setColor(hintColor);
@@ -311,6 +367,82 @@ final class KeyboardView extends View {
     }
 
     // ------------------------------------------------------------ emoji panel
+
+    private float gridBottom() {
+        if (rows == null || rows.isEmpty()) return getHeight();
+        return rows.get(rows.size() - 1).get(0).y - 12 * dp;
+    }
+
+    private void drawEmojiGrid(Canvas c) {
+        int save = c.save();
+        c.clipRect(0, toolbarH, getWidth(), gridBottom());
+        if (pageSnap != null) c.drawBitmap(pageSnap, snapX, toolbarH, null);
+        c.translate(pageDx, 0);
+        for (int r = 0; r < rows.size() - 1; r++) {
+            for (Layouts.Key k : rows.get(r)) if (k.code != Layouts.SPACER) drawKey(c, k);
+        }
+        c.restoreToCount(save);
+    }
+
+    /** The emoji grid as it is now, for sliding it out. */
+    private Bitmap snapshotGrid() {
+        int w = getWidth(), hh = Math.round(gridBottom() - toolbarH);
+        if (w <= 0 || hh <= 0) return null;
+        Bitmap b = Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(dark ? bg : 0xFFFFFFFF);
+        c.translate(0, -toolbarH);
+        for (int r = 0; r < rows.size() - 1; r++) {
+            for (Layouts.Key k : rows.get(r)) if (k.code != Layouts.SPACER) drawKey(c, k);
+        }
+        return b;
+    }
+
+    private void finishPageDrag(float dx) {
+        final int dir = Math.abs(dx) > 48 * dp ? (dx < 0 ? 1 : -1) : 0;
+        final float from = pageDx;
+        if (dir != 0) {
+            Bitmap snap = snapshotGrid();
+            if (listener.onEmojiSwipe(dir)) {
+                // New page is in place; slide old (snapshot) out and new in from where the finger left it.
+                pageSnap = snap;
+                final float w = getWidth();
+                animatePage(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                        float t = (float) a.getAnimatedValue();
+                        snapX = from + (-dir * w - from) * t;
+                        pageDx = snapX + dir * w;
+                        invalidate();
+                    }
+                });
+                return;
+            }
+        }
+        // Not far enough, or no page that way: spring back.
+        animatePage(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                pageDx = from * (1f - (float) a.getAnimatedValue());
+                invalidate();
+            }
+        });
+    }
+
+    private void animatePage(android.animation.ValueAnimator.AnimatorUpdateListener l) {
+        if (pageAnim != null) pageAnim.cancel();
+        pageAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        pageAnim.setDuration(240);
+        pageAnim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+        pageAnim.addUpdateListener(l);
+        pageAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                pageSnap = null;
+                pageDx = 0;
+                pageAnim = null;
+                invalidate();
+            }
+        });
+        pageAnim.start();
+    }
 
     private int emojiPage, emojiPageCount = 1;
 
@@ -657,7 +789,12 @@ final class KeyboardView extends View {
                     if (action == MotionEvent.ACTION_DOWN) toolbarDown = toolbarButtonAt(x);
                     return true;
                 }
-                if (action == MotionEvent.ACTION_DOWN) { swipeX = x; swipeY = y; }
+                if (action == MotionEvent.ACTION_DOWN) {
+                    swipeX = x;
+                    swipeY = y;
+                    pageDragging = false;
+                    if (pageAnim != null) pageAnim.end();
+                }
                 // Fast typing: a second finger commits the first key straight away.
                 if (pressed != null) release(true);
                 Layouts.Key k = keyAt(x, y);
@@ -665,10 +802,16 @@ final class KeyboardView extends View {
                 return true;
             }
             case MotionEvent.ACTION_MOVE:
-                if (emojiMode && pressed != null && pressed.code == Layouts.CHAR
-                        && Math.abs(ev.getX() - swipeX) > 24 * dp) {
+                if (emojiMode && !pageDragging && swipeY < gridBottom()
+                        && Math.abs(ev.getX() - swipeX) > 12 * dp
+                        && Math.abs(ev.getX() - swipeX) > Math.abs(ev.getY() - swipeY)) {
                     cancelPress(); // a sideways drag over the emoji turns the page
+                    pageDragging = true;
+                }
+                if (pageDragging) {
+                    pageDx = ev.getX() - swipeX;
                     invalidate();
+                    return true;
                 }
                 if (pressed != null && pressedPointer >= 0 && pressed.code != Layouts.DEL) {
                     int pi = ev.findPointerIndex(pressedPointer);
@@ -690,17 +833,19 @@ final class KeyboardView extends View {
                     if (b == toolbarDown && ev.getY(idx) < toolbarH + 10 * dp) listener.onToolbar(b);
                     toolbarDown = -1;
                 }
-                if (emojiMode && action == MotionEvent.ACTION_UP && pressed == null) {
-                    float dx = ev.getX(idx) - swipeX;
-                    if (Math.abs(dx) > 60 * dp && Math.abs(dx) > Math.abs(ev.getY(idx) - swipeY)) {
-                        listener.onEmojiSwipe(dx < 0 ? 1 : -1);
-                        return true;
-                    }
+                if (pageDragging && action == MotionEvent.ACTION_UP) {
+                    pageDragging = false;
+                    finishPageDrag(ev.getX(idx) - swipeX);
+                    return true;
                 }
                 if (pressed != null && ev.getPointerId(idx) == pressedPointer) release(true);
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:
+                if (pageDragging) {
+                    pageDragging = false;
+                    finishPageDrag(0);
+                }
                 toolbarDown = -1;
                 release(false);
                 return true;

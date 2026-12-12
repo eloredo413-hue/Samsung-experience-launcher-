@@ -95,6 +95,41 @@ public class NavBarView extends View {
         invalidate();
     }
 
+    private int tint, tintFrom, tintTo;
+    private android.animation.ValueAnimator tintAnim;
+
+    /**
+     * A colour laid over the wallpaper strip so the bar matches what is above it:
+     * the app drawer's dim, Recents, the power menu. Fades like the screen does.
+     */
+    void setTint(int color, boolean animate) {
+        if (color == tintTo && (tintAnim != null || tint == color)) return;
+        if (tintAnim != null) tintAnim.cancel();
+        tintAnim = null;
+        tintTo = color;
+        if (!animate || !isAttachedToWindow()) {
+            tint = color;
+            invalidate();
+            return;
+        }
+        tintFrom = tint;
+        final android.animation.ArgbEvaluator ev = new android.animation.ArgbEvaluator();
+        tintAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        tintAnim.setDuration(220);
+        tintAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                tint = (Integer) ev.evaluate((float) a.getAnimatedValue(), tintFrom, tintTo);
+                invalidate();
+            }
+        });
+        tintAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                tintAnim = null;
+            }
+        });
+        tintAnim.start();
+    }
+
     private float dim;
 
     /** Darkens the bar along with the notification panel's dim. */
@@ -120,11 +155,12 @@ public class NavBarView extends View {
         if (onHome) {
             // Home screen: the bar shows the wallpaper and the buttons turn white.
             if (homeStrip != null) {
+                // Exactly the wallpaper, so the bar disappears into the screen.
                 c.drawBitmap(homeStrip, null, new RectF(0, 0, getWidth(), getHeight()), bitmapPaint);
-                c.drawColor(0x33000000);
             } else {
                 c.drawColor(0xFF000000);
             }
+            if ((tint >>> 24) != 0) c.drawColor(tint);
             iconColor = 0xFFFFFFFF;
             press = 0x40FFFFFF;
         } else {
