@@ -7,7 +7,8 @@ import java.util.List;
 /** Key rows for each keyboard page, laid out like the Samsung Experience keyboard. */
 final class Layouts {
     static final int CHAR = 0, SHIFT = -1, SYM = -2, ABC = -3, ENTER = -4, DEL = -5,
-            SYM_PAGE = -6, EMOJI_PREV = -8, EMOJI_NEXT = -9, SPACER = -99;
+            SYM_PAGE = -6, EMOJI_PREV = -8, EMOJI_NEXT = -9, SETTINGS = -10, EMOJI = -11,
+            EMOJI_CAT = -20 /* -20 .. -28: category i is EMOJI_CAT - i */, SPACER = -99;
     static final int LONG_SETTINGS = 1;
 
     static final class Key {
@@ -15,6 +16,7 @@ final class Layouts {
         final int code;
         final float weight;
         int longCode;
+        boolean selected;
         float x, y, w, h;
 
         Key(String label, String text, String hint, int code, float weight) {
@@ -47,26 +49,32 @@ final class Layouts {
         return row;
     }
 
+    /**
+     * Bottom row as on the Samsung Experience keyboard (Galaxy S6/S7):
+     * [!#☺] [settings] [,] [ English (US) ] [.] [enter] on letters,
+     * [ABC] [☺] [,] [ space ] [.] [enter] on symbols.
+     */
     private static List<Key> bottomRow(int switchCode, String switchLabel) {
-        Key comma = ch(",", null);
-        comma.longCode = LONG_SETTINGS;
+        Key second = switchCode == SYM ? fn(SETTINGS, "", 1.05f) : fn(EMOJI, "", 1.05f);
         return new ArrayList<>(Arrays.asList(
-                fn(switchCode, switchLabel, 1.5f), comma, space(5), ch(".", null), fn(ENTER, "", 1.5f)));
+                fn(switchCode, switchLabel, 1.35f), second, ch(",", null), space(4.15f), ch(".", null),
+                fn(ENTER, "", 1.35f)));
     }
 
     static List<List<Key>> qwerty(boolean numberRow) {
         List<List<Key>> rows = new ArrayList<>();
+        // Every letter shows the symbol you get by holding it, like the Samsung Experience keyboard.
         if (numberRow) rows.add(chars("1234567890", null));
-        rows.add(chars("qwertyuiop", numberRow ? null : "1234567890"));
-        List<Key> home = chars("asdfghjkl", numberRow ? null : "@#$%&-+()");
+        rows.add(chars("qwertyuiop", numberRow ? "+×÷=/_<>[]" : "1234567890"));
+        List<Key> home = chars("asdfghjkl", "!@#$%&*()");
         home.add(0, spacer(0.5f));
         home.add(spacer(0.5f));
         rows.add(home);
-        List<Key> bottom = chars("zxcvbnm", numberRow ? null : "*\"':;!?");
+        List<Key> bottom = chars("zxcvbnm", "-'\":;,?");
         bottom.add(0, fn(SHIFT, "", 1.5f));
         bottom.add(fn(DEL, "", 1.5f));
         rows.add(bottom);
-        rows.add(bottomRow(SYM, "!#1"));
+        rows.add(bottomRow(SYM, "!#"));
         return rows;
     }
 
@@ -80,10 +88,10 @@ final class Layouts {
             fourth = chars("-'\":;,?", null);
             fourth.add(0, fn(SYM_PAGE, "1/2", 1.5f));
         } else {
+            rows.add(chars("1234567890", null));
             rows.add(chars("`~\\|{}€£¥₩", null));
             rows.add(chars("°•○●□■♤♡◇♧", null));
-            rows.add(chars("☆▪¤《》¡¿※§©", null));
-            fourth = chars("®™¶…«»¢", null);
+            fourth = chars("☆▪¤《》¡¿", null);
             fourth.add(0, fn(SYM_PAGE, "2/2", 1.5f));
         }
         fourth.add(fn(DEL, "", 1.5f));
@@ -105,31 +113,71 @@ final class Layouts {
         return rows;
     }
 
-    static final String[] EMOJI = (
-            "😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🤩 🥳 😏 "
+    /** Emoji by category, in the order of the Samsung Experience emoji bar (category 0 = recent). */
+    static final String[][] EMOJI_CATS = {
+        {},
+        split("😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🤩 🥳 😏 "
             + "😒 😞 😔 😟 😕 🙁 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 "
-            + "😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 👍 👎 👏 🙌 👋 🙏 💪 👌 ✌️ 🤞 🤙 "
-            + "❤️ 🧡 💛 💚 💙 💜 🖤 💔 💯 🔥 ✨ 🎉 🎂 🌹 ☀️ 🌙 ⭐ ⚡ ☕ 🍕 🍔 🍟 🎵 📷 📱 💻 🚗 ✈️ 🏠 ⚽ 🏀 🎮").split(" ");
-    static final int EMOJI_PER_PAGE = 32;
+            + "😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 👽 "
+            + "🤖 🎃 😺 😸 😹 😻 😼 😽 🙀 😿 😾 👋 🤚 ✋ 🖖 👌 🤏 ✌ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝ 👍 👎 ✊ 👊 🤛 "
+            + "🤜 👏 🙌 👐 🤲 🙏 💪 👀 👶 🧒 👦 👧 🧑 👨 👩 🧓 👴 👵 💏 💑 👪"),
+        split("🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐒 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 "
+            + "🐛 🦋 🐌 🐞 🐜 🕷 🐢 🐍 🦎 🐙 🦑 🦀 🐡 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🐘 🦏 🐪 🐫 🦒 🐃 🐂 🐄 "
+            + "🐎 🐖 🐏 🐑 🐐 🦌 🐕 🐩 🐈 🐓 🦃 🕊 🐇 🐁 🐀 🐿 🐾 🐉 🌵 🎄 🌲 🌳 🌴 🌱 🌿 ☘ 🍀 🎍 🎋 🍃 🍂 🍁 "
+            + "🍄 🌾 💐 🌷 🌹 🥀 🌺 🌸 🌼 🌻 🌞 🌝 🌛 🌜 🌚 🌕 🌙 🌎 🌍 🌏 💫 ⭐ 🌟 ✨ ⚡ 🔥 💥 ☄ ☀ 🌤 ⛅ 🌥 "
+            + "🌦 🌈 ☁ 🌧 ⛈ 🌩 🌨 ❄ ☃ ⛄ 🌬 💨 💧 💦 ☔ 🌊"),
+        split("🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🍈 🍒 🍑 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥒 🌶 🌽 🥕 🥔 🍠 🥐 🍞 🥖 🥨 🧀 🥚 🍳 "
+            + "🥞 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🥘 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍤 🍙 🍚 🍘 🍥 🥠 🍢 🍡 🍧 🍨 🍦 "
+            + "🥧 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🌰 🥜 🍯 🥛 🍼 ☕ 🍵 🥤 🍶 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🍾 🥄 🍴 🍽 🥣 🥡"),
+        split("⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥅 🏒 🏑 🏏 ⛳ 🏹 🎣 🥊 🥋 🎽 ⛸ 🥌 🛷 🎿 ⛷ 🏂 🏋 🤼 🤸 ⛹ 🤺 🤾 "
+            + "🏌 🏇 🧘 🏄 🏊 🤽 🚣 🧗 🚵 🚴 🏆 🥇 🥈 🥉 🏅 🎖 🏵 🎗 🎫 🎟 🎪 🤹 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 "
+            + "🎸 🎻 🎲 🎯 🎳 🎮 🎰"),
+        split("🌍 🌎 🌏 🌐 🗺 🗾 🏔 ⛰ 🌋 🗻 🏕 🏖 🏜 🏝 🏞 🏟 🏛 🏗 🏘 🏚 🏠 🏡 🏢 🏣 🏤 🏥 🏦 🏨 🏩 🏪 🏫 🏬 "
+            + "🏭 🏯 🏰 💒 🗼 🗽 ⛪ 🕌 🕍 ⛩ 🕋 ⛲ ⛺ 🌁 🌃 🏙 🌄 🌅 🌆 🌇 🌉 🎠 🎡 🎢 💈 🚂 🚃 🚄 🚅 🚆 🚇 🚈 "
+            + "🚉 🚊 🚝 🚞 🚋 🚌 🚍 🚎 🚐 🚑 🚒 🚓 🚔 🚕 🚖 🚗 🚘 🚙 🚚 🚛 🚜 🏎 🏍 🛵 🚲 🛴 🚏 🛣 🛤 ⛽ 🚨 🚥 "
+            + "🚦 🚧 ⚓ ⛵ 🛶 🚤 🛳 ⛴ 🛥 🚢 ✈ 🛩 🛫 🛬 💺 🚁 🚟 🚠 🚡 🛰 🚀"),
+        split("⌚ 📱 📲 💻 ⌨ 🖥 🖨 🖱 🖲 🕹 🗜 💽 💾 💿 📀 📼 📷 📸 📹 🎥 📽 🎞 📞 ☎ 📟 📠 📺 📻 🎙 🎚 🎛 ⏱ "
+            + "⏲ ⏰ 🕰 ⌛ ⏳ 📡 🔋 🔌 💡 🔦 🕯 🗑 🛢 💸 💵 💴 💶 💷 💰 💳 💎 ⚖ 🔧 🔨 ⚒ 🛠 ⛏ 🔩 ⚙ ⛓ 🔫 💣 "
+            + "🔪 🗡 ⚔ 🛡 🚬 ⚰ ⚱ 🏺 🔮 📿 💈 ⚗ 🔭 🔬 🕳 💊 💉 🌡 🚽 🚰 🚿 🛁 🛀 🛎 🔑 🗝 🚪 🛋 🛏 🛌 🖼 🛍 "
+            + "🛒 🎁 🎈 🎏 🎀 🎊 🎉 🎎 🏮 🎐 ✉ 📩 📨 📧 💌 📥 📤 📦 🏷 📪 📫 📬 📭 📮 📯 📜 📃 📄 📑 📊 📈 📉"),
+        split("❤ 🧡 💛 💚 💙 💜 🖤 💔 ❣ 💕 💞 💓 💗 💖 💘 💝 💟 ☮ ✝ ☪ 🕉 ☸ ✡ 🔯 🕎 ☯ ☦ 🛐 ⛎ ♈ ♉ ♊ "
+            + "♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ 🆔 ⚛ 🉑 ☢ ☣ 📴 📳 🈶 🈚 🈸 🈺 🈷 ✴ 🆚 💮 🉐 ㊙ ㊗ 🈴 🈵 🈹 🈲 🅰 🅱 🆎 "
+            + "🆑 🅾 🆘 ❌ ⭕ 🛑 ⛔ 📛 🚫 💯 💢 ♨ 🚷 🚯 🚳 🚱 🔞 📵 🚭 ❗ ❕ ❓ ❔ ‼ ⁉ 🔅 🔆 〽 ⚠ 🚸 🔱 ⚜ "
+            + "🔰 ♻ ✅ 🈯 💹 ❇ ✳ ❎ 🌐 💠 Ⓜ 🌀 💤 🏧 🚾 ♿ 🅿 🈳 🈂 🛂 🛃 🛄 🛅 🚹 🚺 🚼 🚻 🚮 🎦 📶 🈁 🔣"),
+        split("🏳 🏴 🏁 🚩 🏳️‍🌈 🇺🇸 🇬🇧 🇨🇦 🇲🇽 🇧🇷 🇦🇷 🇫🇷 🇩🇪 🇮🇹 🇪🇸 🇵🇹 🇳🇱 🇧🇪 🇨🇭 🇦🇹 🇸🇪 🇳🇴 🇩🇰 🇫🇮 🇮🇪 🇵🇱 🇷🇺 🇺🇦 🇹🇷 🇬🇷 🇮🇱 🇪🇬 "
+            + "🇿🇦 🇳🇬 🇰🇪 🇮🇳 🇵🇰 🇨🇳 🇯🇵 🇰🇷 🇹🇼 🇭🇰 🇸🇬 🇲🇾 🇮🇩 🇹🇭 🇻🇳 🇵🇭 🇦🇺 🇳🇿 🇨🇴 🇨🇱 🇵🇪 🇻🇪 🇨🇺 🇯🇲 🇵🇷 🇩🇴 🇸🇦 🇦🇪"),
+    };
+    static final int EMOJI_COLS = 7, EMOJI_ROWS = 4, EMOJI_PER_PAGE = EMOJI_COLS * EMOJI_ROWS;
 
-    static int emojiPages() {
-        return (EMOJI.length + EMOJI_PER_PAGE - 1) / EMOJI_PER_PAGE;
+    private static String[] split(String s) {
+        return s.split(" ");
     }
 
-    static List<List<Key>> emoji(int page) {
+    static int emojiPages(String[] list) {
+        return Math.max(1, (list.length + EMOJI_PER_PAGE - 1) / EMOJI_PER_PAGE);
+    }
+
+    /** 7 x 4 emoji, then the category bar: [keyboard] [recent] [smileys] ... [flags] [delete]. */
+    static List<List<Key>> emoji(String[] list, int page, int category) {
         List<List<Key>> rows = new ArrayList<>();
         int start = page * EMOJI_PER_PAGE;
-        for (int r = 0; r < 4; r++) {
+        for (int r = 0; r < EMOJI_ROWS; r++) {
             List<Key> row = new ArrayList<>();
-            for (int c = 0; c < 8; c++) {
-                int i = start + r * 8 + c;
-                row.add(i < EMOJI.length ? ch(EMOJI[i], null) : spacer(1));
+            for (int c = 0; c < EMOJI_COLS; c++) {
+                int i = start + r * EMOJI_COLS + c;
+                row.add(i < list.length ? ch(list[i], null) : spacer(1));
             }
             rows.add(row);
         }
-        rows.add(new ArrayList<>(Arrays.asList(
-                fn(ABC, "ABC", 2), fn(EMOJI_PREV, "", 1.5f), space(3),
-                fn(EMOJI_NEXT, "", 1.5f), fn(DEL, "", 2))));
+        List<Key> bar = new ArrayList<>();
+        bar.add(fn(ABC, "", 1.3f));
+        for (int i = 0; i < EMOJI_CATS.length; i++) {
+            Key k = fn(EMOJI_CAT - i, "", 1);
+            k.selected = i == category;
+            bar.add(k);
+        }
+        bar.add(fn(DEL, "", 1.3f));
+        rows.add(bar);
         return rows;
     }
 

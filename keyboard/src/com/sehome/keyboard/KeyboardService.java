@@ -21,7 +21,8 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
     private int shift;
     private long lastShiftTap;
     private int mode; // 0 letters, 1 symbols, 2 numbers, 3 emoji
-    private int symPage, emojiPage;
+    private int symPage, emojiPage, emojiCat = 1;
+    private final java.util.ArrayList<String> recent = new java.util.ArrayList<>();
     private boolean numberRow, sound, vibrate, dark, autoCap = true, doubleSpace = true;
     private boolean numericField, phoneField;
 
@@ -93,7 +94,47 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
 
     private void showEmoji() {
         mode = 3;
-        if (view != null) view.setRows(Layouts.emoji(emojiPage), true);
+        String[] list = emojiList();
+        int pages = Layouts.emojiPages(list);
+        emojiPage = Math.max(0, Math.min(emojiPage, pages - 1));
+        if (view != null) {
+            view.setRows(Layouts.emoji(list, emojiPage, emojiCat), true);
+            view.setEmojiPaging(emojiPage, pages);
+        }
+    }
+
+    private String[] emojiList() {
+        return emojiCat == 0 ? recent.toArray(new String[0]) : Layouts.EMOJI_CATS[emojiCat];
+    }
+
+    private void loadRecent() {
+        recent.clear();
+        String s = getSharedPreferences(PREFS, MODE_PRIVATE).getString("recent_emoji", "");
+        for (String e : s.split(" ")) if (!e.isEmpty()) recent.add(e);
+    }
+
+    private void addRecent(String e) {
+        recent.remove(e);
+        recent.add(0, e);
+        while (recent.size() > Layouts.EMOJI_PER_PAGE) recent.remove(recent.size() - 1);
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("recent_emoji", TextUtils.join(" ", recent)).apply();
+    }
+
+    @Override
+    public void onEmojiSwipe(int dir) {
+        if (mode != 3) return;
+        int pages = Layouts.emojiPages(emojiList());
+        int next = emojiPage + dir;
+        if (next < 0 || next >= pages) {
+            // Past the last page, move on to the next category, like the Samsung keyboard.
+            int cat = emojiCat + dir;
+            if (cat < 0 || cat >= Layouts.EMOJI_CATS.length) return;
+            emojiCat = cat;
+            emojiPage = dir > 0 ? 0 : Layouts.emojiPages(emojiList()) - 1;
+        } else {
+            emojiPage = next;
+        }
+        showEmoji();
     }
 
     private void setShift(int s) {
@@ -148,6 +189,10 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
                     }
                 }
                 ic.commitText(t, 1);
+                if (mode == 3) {
+                    if (emojiCat != 0) addRecent(t);
+                    return;
+                }
                 if (shift == 1) setShift(0);
                 updateAutoCap();
                 return;
@@ -166,15 +211,22 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
                 symPage = 1 - symPage;
                 showSymbols();
                 return;
-            case Layouts.EMOJI_PREV:
-                emojiPage = (emojiPage + Layouts.emojiPages() - 1) % Layouts.emojiPages();
-                showEmoji();
+            case Layouts.SETTINGS:
+                openSettings();
                 return;
-            case Layouts.EMOJI_NEXT:
-                emojiPage = (emojiPage + 1) % Layouts.emojiPages();
+            case Layouts.EMOJI:
+                loadRecent();
+                emojiCat = recent.isEmpty() ? 1 : 0;
+                emojiPage = 0;
                 showEmoji();
                 return;
             default:
+                if (k.code <= Layouts.EMOJI_CAT && k.code > Layouts.EMOJI_CAT - Layouts.EMOJI_CATS.length) {
+                    emojiCat = Layouts.EMOJI_CAT - k.code;
+                    emojiPage = 0;
+                    if (emojiCat == 0) loadRecent();
+                    showEmoji();
+                }
                 break;
         }
     }
@@ -237,38 +289,7 @@ public class KeyboardService extends InputMethodService implements KeyboardView.
 
     @Override
     public void onToolbar(int button) {
-        feedback();
-        switch (button) {
-            case KeyboardView.TB_EMOJI:
-                if (mode == 3) {
-                    if (numericField) showNumbers(); else showLetters();
-                } else {
-                    showEmoji();
-                }
-                break;
-            case KeyboardView.TB_NUMBERS:
-                if (mode == 2) showLetters(); else showNumbers();
-                break;
-            case KeyboardView.TB_STICKER:
-                emojiPage = 2;
-                showEmoji();
-                break;
-            case KeyboardView.TB_GIF:
-                emojiPage = 3 % Layouts.emojiPages();
-                showEmoji();
-                break;
-            case KeyboardView.TB_VOICE:
-                startVoiceTyping();
-                break;
-            case KeyboardView.TB_SETTINGS:
-                openSettings();
-                break;
-            case KeyboardView.TB_HIDE:
-                requestHideSelf(0);
-                break;
-            default:
-                break;
-        }
+        // The Samsung Experience keyboard has no toolbar; kept for the view's interface.
     }
 
     /** Switches to a voice input method (such as Google voice typing) if one is enabled. */

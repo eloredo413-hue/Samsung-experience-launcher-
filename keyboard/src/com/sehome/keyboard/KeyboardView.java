@@ -21,6 +21,7 @@ final class KeyboardView extends View {
         void onDelete();
         void onShift();
         void onToolbar(int button);
+        void onEmojiSwipe(int dir);
     }
 
     static final int TB_EMOJI = 0, TB_SETTINGS = 1, TB_HIDE = 2, TB_NUMBERS = 3, TB_STICKER = 4, TB_GIF = 5, TB_VOICE = 6;
@@ -41,7 +42,8 @@ final class KeyboardView extends View {
     private int enterKind = ENTER_RETURN;
     private String enterText = "";
     private String spaceLabel = "English (US)";
-    private boolean emojiMode;
+    private boolean emojiMode, dark;
+    private float swipeX, swipeY;
 
     private Layouts.Key pressed;
     private int pressedPointer = -1;
@@ -62,13 +64,15 @@ final class KeyboardView extends View {
     }
 
     void setTheme(boolean dark) {
+        this.dark = dark;
         if (dark) {
-            bg = 0xFF1C1C1E; keyColor = 0xFF3A3A3D; fnColor = 0xFF2A2A2D; textColor = 0xFFF2F2F2;
+            bg = 0xFF1C1C1E; keyColor = 0xFF3A3A3D; fnColor = 0xFF3A3A3D; textColor = 0xFFF2F2F2;
             hintColor = 0xFF9A9A9E; shadowColor = 0x66000000; iconColor = 0xFFBDBDC2;
         } else {
             // Measured from Samsung Experience 9 screen recordings.
-            bg = 0xFFDCDFE2; keyColor = 0xFFFFFFFF; fnColor = 0xFFEBECEE; textColor = 0xFF111111;
-            hintColor = 0xFF8E8E93; shadowColor = 0x1F000000; iconColor = 0xFF4A4A4A;
+            // Flat light keys on a light grey board; function keys look the same as letters.
+            bg = 0xFFE4E6E8; keyColor = 0xFFFBFBFB; fnColor = 0xFFFBFBFB; textColor = 0xFF1F1F1F;
+            hintColor = 0xFFA2A2A2; shadowColor = 0x10000000; iconColor = 0xFF3C3C3C;
         }
         accent = 0xFF3A9AD9;
         invalidate();
@@ -97,9 +101,9 @@ final class KeyboardView extends View {
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
         int w = MeasureSpec.getSize(wSpec);
-        toolbarH = 46 * dp;
-        int rowsN = rows == null ? 5 : Math.max(4, rows.size());
-        int h = Math.round(toolbarH + Math.max(4 * 54, rowsN * 50) * dp + 4 * dp);
+        // No toolbar: the Samsung Experience keyboard is just the keys (filmed on a Galaxy S6).
+        toolbarH = 0;
+        int h = Math.round(5 * 51 * dp + 6 * dp);
         setMeasuredDimension(w, h);
     }
 
@@ -139,9 +143,10 @@ final class KeyboardView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        c.drawColor(bg);
-        drawToolbar(c);
+        c.drawColor(emojiMode && !dark ? 0xFFF6F6F6 : bg);
+        if (toolbarH > 0) drawToolbar(c);
         if (rows == null) return;
+        if (emojiMode) drawEmojiDots(c);
         for (List<Layouts.Key> row : rows) {
             for (Layouts.Key k : row) {
                 if (k.code != Layouts.SPACER) drawKey(c, k);
@@ -236,12 +241,13 @@ final class KeyboardView extends View {
     private void drawKey(Canvas c, Layouts.Key k) {
         boolean fn = k.code < 0;
         boolean isPressed = k == pressed;
-        float padX = 2.4f * dp, padY = 3.6f * dp;
+        float padX = 2.6f * dp, padY = 3.2f * dp;
         RectF r = new RectF(k.x + padX, k.y + padY, k.x + k.w - padX, k.y + k.h - padY);
-        float radius = 5.5f * dp;
+        float radius = 4.5f * dp;
+        if (emojiMode && drawEmojiPanelKey(c, k, r, isPressed)) return;
 
         fillPaint.setColor(shadowColor);
-        c.drawRoundRect(new RectF(r.left, r.top + 1.2f * dp, r.right, r.bottom + 1.2f * dp), radius, radius, fillPaint);
+        c.drawRoundRect(new RectF(r.left, r.top + 0.8f * dp, r.right, r.bottom + 0.8f * dp), radius, radius, fillPaint);
         int color = fn ? fnColor : keyColor;
         if (isPressed) color = blend(color, 0xFF000000, 0.12f);
         fillPaint.setColor(color);
@@ -256,17 +262,21 @@ final class KeyboardView extends View {
             case Layouts.DEL:
                 drawBackspace(c, cx, cy, 21 * dp, iconColor);
                 return;
-            case Layouts.EMOJI_PREV:
-            case Layouts.EMOJI_NEXT: {
-                // Line chevrons: the "◀ ▶" characters show up as colour emoji on Samsung phones.
-                float u = dp;
-                float dir = k.code == Layouts.EMOJI_PREV ? -1 : 1;
-                stroke(iconColor, 1.6f * dp);
-                Path p = new Path();
-                p.moveTo(cx - dir * 3.5f * u, cy - 7 * u);
-                p.lineTo(cx + dir * 3.5f * u, cy);
-                p.lineTo(cx - dir * 3.5f * u, cy + 7 * u);
-                c.drawPath(p, strokePaint);
+            case Layouts.SETTINGS:
+                drawGear(c, cx, cy, 22 * dp, iconColor);
+                return;
+            case Layouts.EMOJI:
+                drawSmiley(c, cx, cy, 21 * dp, iconColor);
+                return;
+            case Layouts.SYM: {
+                // "!#" followed by a drawn smiley (a "☺" character would turn into a colour emoji).
+                textPaint.setTypeface(Typeface.DEFAULT);
+                textPaint.setTextSize(16 * dp);
+                textPaint.setColor(fg);
+                textPaint.setTextAlign(Paint.Align.RIGHT);
+                c.drawText("!#", cx + 1 * dp, cy + 5.5f * dp, textPaint);
+                textPaint.setTextAlign(Paint.Align.CENTER);
+                drawSmiley(c, cx + 9.5f * dp, cy, 15 * dp, fg);
                 return;
             }
             case Layouts.ENTER:
@@ -278,7 +288,7 @@ final class KeyboardView extends View {
                 break;
         }
         if (k.isSpace()) {
-            if (k.w > 3 * 30 * dp) label(c, spaceLabel, cx, cy, 13, iconColor, false);
+            if (k.w > 3 * 30 * dp) label(c, spaceLabel, cx, cy, 14, 0xFF4A4A4A, false);
             return;
         }
         if (k.code < 0) {
@@ -287,13 +297,150 @@ final class KeyboardView extends View {
         }
         String text = k.label;
         if (k.isLetter() && shift > 0) text = text.toUpperCase();
-        float size = emojiMode ? 24 : (k.label.length() > 1 ? 18 : 21);
-        label(c, text, cx, cy, size, fg, false);
+        float size = k.label.length() > 1 ? 17 : 20.5f;
+        // Comma and full stop sit low on the key, as on the Samsung keyboard.
+        if (k.hint == null && (",".equals(text) || ".".equals(text))) cy += 6 * dp;
+        // Letters drop a little to make room for the symbol above them.
+        label(c, text, cx, k.hint != null ? cy + 2.5f * dp : cy, size, fg, false);
         if (k.hint != null) {
             textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setTextSize(10 * dp);
+            textPaint.setTextSize(9 * dp);
             textPaint.setColor(hintColor);
-            c.drawText(k.hint, r.right - 7 * dp, r.top + 12 * dp, textPaint);
+            c.drawText(k.hint, cx + 4 * dp, r.top + 10.5f * dp, textPaint);
+        }
+    }
+
+    // ------------------------------------------------------------ emoji panel
+
+    private int emojiPage, emojiPageCount = 1;
+
+    void setEmojiPaging(int page, int count) {
+        emojiPage = page;
+        emojiPageCount = count;
+        invalidate();
+    }
+
+    /** Emoji sit straight on the panel; the bottom bar holds line icons for the categories. */
+    private boolean drawEmojiPanelKey(Canvas c, Layouts.Key k, RectF r, boolean isPressed) {
+        float cx = r.centerX(), cy = r.centerY();
+        if (k.code == Layouts.CHAR) {
+            if (isPressed) {
+                fillPaint.setColor(0x14000000);
+                c.drawRoundRect(r, 6 * dp, 6 * dp, fillPaint);
+            }
+            label(c, k.label, cx, cy, 23, textColor, false);
+            return true;
+        }
+        int col = k.selected ? EMOJI_ACCENT : 0xFF6B6B6B;
+        float s = 17 * dp;
+        if (k.code == Layouts.ABC) {
+            drawKeyboardIcon(c, cx, cy, s, 0xFF6B6B6B);
+        } else if (k.code == Layouts.DEL) {
+            drawBackspace(c, cx, cy, 17 * dp, 0xFF6B6B6B);
+        } else if (k.code <= Layouts.EMOJI_CAT && k.code > Layouts.EMOJI_CAT - 9) {
+            drawCategory(c, Layouts.EMOJI_CAT - k.code, cx, cy, s, col);
+            if (k.selected) {
+                fillPaint.setColor(EMOJI_ACCENT);
+                c.drawRect(cx - 8 * dp, k.y + k.h - 2.5f * dp, cx + 8 * dp, k.y + k.h - 0.5f * dp, fillPaint);
+            }
+        } else {
+            return false;
+        }
+        if (isPressed) {
+            fillPaint.setColor(0x14000000);
+            c.drawCircle(cx, cy, 17 * dp, fillPaint);
+        }
+        return true;
+    }
+
+    private static final int EMOJI_ACCENT = 0xFF1FA6DE;
+
+    private void drawEmojiDots(Canvas c) {
+        if (rows == null || rows.size() < 2 || emojiPageCount <= 1) return;
+        Layouts.Key barKey = rows.get(rows.size() - 1).get(0);
+        float y = barKey.y - 7 * dp;
+        float gap = 13 * dp;
+        float x0 = getWidth() / 2f - gap * (emojiPageCount - 1) / 2f;
+        for (int i = 0; i < emojiPageCount; i++) {
+            fillPaint.setColor(i == emojiPage ? EMOJI_ACCENT : 0xFFCFCFCF);
+            c.drawCircle(x0 + i * gap, y, 2.4f * dp, fillPaint);
+        }
+        // Thin line above the category bar.
+        fillPaint.setColor(0xFFD6D6D6);
+        c.drawRect(0, barKey.y, getWidth(), barKey.y + 1, fillPaint);
+    }
+
+    private void drawKeyboardIcon(Canvas c, float cx, float cy, float s, int color) {
+        float u = s / 24f;
+        stroke(color, 1.3f * dp);
+        c.drawRoundRect(new RectF(cx - 11 * u, cy - 7 * u, cx + 11 * u, cy + 7 * u), 2 * u, 2 * u, strokePaint);
+        fillPaint.setColor(color);
+        for (int row = 0; row < 2; row++) {
+            for (int i = 0; i < 6; i++) {
+                c.drawRect(cx - 8 * u + i * 3.2f * u, cy - 4 * u + row * 3.2f * u,
+                        cx - 6.4f * u + i * 3.2f * u, cy - 2.4f * u + row * 3.2f * u, fillPaint);
+            }
+        }
+        c.drawRect(cx - 5 * u, cy + 3 * u, cx + 5 * u, cy + 4.4f * u, fillPaint);
+    }
+
+    /** Line icons for: recent, smileys, nature, food, activity, travel, objects, symbols, flags. */
+    private void drawCategory(Canvas c, int cat, float cx, float cy, float s, int color) {
+        float u = s / 24f;
+        stroke(color, 1.3f * dp);
+        fillPaint.setColor(color);
+        Path p = new Path();
+        switch (cat) {
+            case 0: // clock
+                c.drawCircle(cx, cy, 9 * u, strokePaint);
+                p.moveTo(cx, cy - 5 * u); p.lineTo(cx, cy); p.lineTo(cx + 3.5f * u, cy + 2.5f * u);
+                c.drawPath(p, strokePaint);
+                break;
+            case 1: // smiley
+                drawSmiley(c, cx, cy, s, color);
+                break;
+            case 2: // flower: four petals
+                for (int i = 0; i < 4; i++) {
+                    c.save();
+                    c.rotate(i * 90, cx, cy);
+                    c.drawOval(new RectF(cx - 3.6f * u, cy - 9.5f * u, cx + 3.6f * u, cy - 1.2f * u), strokePaint);
+                    c.restore();
+                }
+                break;
+            case 3: // cup and burger
+                c.drawRoundRect(new RectF(cx - 9 * u, cy - 1 * u, cx - 1 * u, cy + 8 * u), 1.5f * u, 1.5f * u, strokePaint);
+                c.drawLine(cx - 6 * u, cy - 1 * u, cx - 4 * u, cy - 8 * u, strokePaint);
+                c.drawArc(new RectF(cx + 1 * u, cy - 4 * u, cx + 10 * u, cy + 4 * u), 180, 180, false, strokePaint);
+                c.drawLine(cx + 1 * u, cy + 2 * u, cx + 10 * u, cy + 2 * u, strokePaint);
+                c.drawRoundRect(new RectF(cx + 1 * u, cy + 4 * u, cx + 10 * u, cy + 7.5f * u), 1.5f * u, 1.5f * u, strokePaint);
+                break;
+            case 4: // activity: ball and racket
+                c.drawCircle(cx - 3 * u, cy + 3 * u, 5.5f * u, strokePaint);
+                c.drawOval(new RectF(cx + 1 * u, cy - 9 * u, cx + 9 * u, cy - 1 * u), strokePaint);
+                c.drawLine(cx + 2.5f * u, cy - 2.5f * u, cx - 0.5f * u, cy + 0.5f * u, strokePaint);
+                break;
+            case 5: // travel: house
+                p.moveTo(cx - 9 * u, cy - 0.5f * u); p.lineTo(cx, cy - 8.5f * u); p.lineTo(cx + 9 * u, cy - 0.5f * u);
+                p.moveTo(cx - 6.5f * u, cy - 2.5f * u); p.lineTo(cx - 6.5f * u, cy + 8 * u); p.lineTo(cx + 6.5f * u, cy + 8 * u);
+                p.lineTo(cx + 6.5f * u, cy - 2.5f * u);
+                p.moveTo(cx - 2.5f * u, cy + 8 * u); p.lineTo(cx - 2.5f * u, cy + 2.5f * u); p.lineTo(cx + 2.5f * u, cy + 2.5f * u);
+                p.lineTo(cx + 2.5f * u, cy + 8 * u);
+                c.drawPath(p, strokePaint);
+                break;
+            case 6: // objects: a book / door
+                c.drawRoundRect(new RectF(cx - 7 * u, cy - 9 * u, cx + 7 * u, cy + 9 * u), 1.5f * u, 1.5f * u, strokePaint);
+                c.drawRect(cx - 4 * u, cy - 6 * u, cx + 4 * u, cy - 1 * u, strokePaint);
+                break;
+            case 7: // symbols: recycling triangle
+                p.moveTo(cx, cy - 8.5f * u); p.lineTo(cx + 8.5f * u, cy + 6.5f * u); p.lineTo(cx - 8.5f * u, cy + 6.5f * u); p.close();
+                c.drawPath(p, strokePaint);
+                c.drawLine(cx - 2 * u, cy - 1 * u, cx + 2 * u, cy - 1 * u, strokePaint);
+                break;
+            default: // flag
+                p.moveTo(cx - 7 * u, cy + 9 * u); p.lineTo(cx - 7 * u, cy - 8 * u); p.lineTo(cx + 8 * u, cy - 8 * u);
+                p.lineTo(cx + 3 * u, cy - 3 * u); p.lineTo(cx + 8 * u, cy + 2 * u); p.lineTo(cx - 7 * u, cy + 2 * u);
+                c.drawPath(p, strokePaint);
+                break;
         }
     }
 
@@ -341,7 +488,7 @@ final class KeyboardView extends View {
             fillPaint.setColor(color);
             c.drawPath(p, fillPaint);
         } else {
-            stroke(color, 1.7f * dp);
+            stroke(color, 1.25f * dp);
             c.drawPath(p, strokePaint);
         }
     }
@@ -355,7 +502,7 @@ final class KeyboardView extends View {
         p.lineTo(cx + 10 * u, cy + 7 * u);
         p.lineTo(cx - 4 * u, cy + 7 * u);
         p.close();
-        stroke(color, 1.7f * dp);
+        stroke(color, 1.25f * dp);
         c.drawPath(p, strokePaint);
         c.drawLine(cx - 0.5f * u, cy - 3 * u, cx + 5.5f * u, cy + 3 * u, strokePaint);
         c.drawLine(cx + 5.5f * u, cy - 3 * u, cx - 0.5f * u, cy + 3 * u, strokePaint);
@@ -385,7 +532,7 @@ final class KeyboardView extends View {
 
     private void drawSmiley(Canvas c, float cx, float cy, float s, int color) {
         float u = s / 22f;
-        stroke(color, 1.7f * dp);
+        stroke(color, 1.25f * dp);
         c.drawCircle(cx, cy, 9 * u, strokePaint);
         fillPaint.setColor(color);
         c.drawCircle(cx - 3.2f * u, cy - 2.5f * u, 1.3f * u, fillPaint);
@@ -395,7 +542,7 @@ final class KeyboardView extends View {
 
     private void drawGear(Canvas c, float cx, float cy, float s, int color) {
         float u = s / 24f;
-        stroke(color, 1.4f * dp);
+        stroke(color, 1.15f * dp);
         Path p = new Path();
         int teeth = 8;
         for (int i = 0; i < teeth * 4; i++) {
@@ -510,6 +657,7 @@ final class KeyboardView extends View {
                     if (action == MotionEvent.ACTION_DOWN) toolbarDown = toolbarButtonAt(x);
                     return true;
                 }
+                if (action == MotionEvent.ACTION_DOWN) { swipeX = x; swipeY = y; }
                 // Fast typing: a second finger commits the first key straight away.
                 if (pressed != null) release(true);
                 Layouts.Key k = keyAt(x, y);
@@ -517,6 +665,11 @@ final class KeyboardView extends View {
                 return true;
             }
             case MotionEvent.ACTION_MOVE:
+                if (emojiMode && pressed != null && pressed.code == Layouts.CHAR
+                        && Math.abs(ev.getX() - swipeX) > 24 * dp) {
+                    cancelPress(); // a sideways drag over the emoji turns the page
+                    invalidate();
+                }
                 if (pressed != null && pressedPointer >= 0 && pressed.code != Layouts.DEL) {
                     int pi = ev.findPointerIndex(pressedPointer);
                     if (pi >= 0 && !longFired) {
@@ -536,6 +689,13 @@ final class KeyboardView extends View {
                     int b = toolbarButtonAt(ev.getX(idx));
                     if (b == toolbarDown && ev.getY(idx) < toolbarH + 10 * dp) listener.onToolbar(b);
                     toolbarDown = -1;
+                }
+                if (emojiMode && action == MotionEvent.ACTION_UP && pressed == null) {
+                    float dx = ev.getX(idx) - swipeX;
+                    if (Math.abs(dx) > 60 * dp && Math.abs(dx) > Math.abs(ev.getY(idx) - swipeY)) {
+                        listener.onEmojiSwipe(dx < 0 ? 1 : -1);
+                        return true;
+                    }
                 }
                 if (pressed != null && ev.getPointerId(idx) == pressedPointer) release(true);
                 return true;
