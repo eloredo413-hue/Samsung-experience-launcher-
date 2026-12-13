@@ -278,6 +278,20 @@ index 2d535c7..630b458 100644
  #endif
  }
  
+diff --git a/android/main.c b/android/main.c
+index 4178a6b..23f4147 100644
+--- a/android/main.c
++++ b/android/main.c
+@@ -1233,7 +1233,8 @@ int main(int argc, char **argv)
+              * experimental feature. Use a temporary hardware-qemu.ini
+              * file though to avoid overwriting the existing one. */
+              TempFile*  tempIni = tempfile_create();
+-             coreHwIniPath = tempfile_path(tempIni);
++             if (tempIni != NULL)
++                 coreHwIniPath = tempfile_path(tempIni);
+         }
+ 
+         /* While saving HW config, ignore valueless entries. This will not break
 diff --git a/android/musl-compat.c b/android/musl-compat.c
 new file mode 100644
 index 0000000..0d7b795
@@ -576,6 +590,32 @@ index 201ef04..ea97ee1 100755
          sys.stderr.write("ignoring config item with unknown type '%s': '%s'\n" % \
                  (item.type, item.name))
          continue
+diff --git a/android/utils/filelock.c b/android/utils/filelock.c
+index a8b18da..adde5ce 100644
+--- a/android/utils/filelock.c
++++ b/android/utils/filelock.c
+@@ -265,6 +265,21 @@ filelock_lock( FileLock*  lock )
+ 
+         /* the return value of link() is buggy on NFS */
+         CHECKED(rc, link( lock->temp, lock->lock ));
++        if (rc < 0 && errno != EEXIST) {
++            /* Android does not let apps make hard links in their own storage
++             * (EACCES/EPERM): take the lock by creating the file exclusively. */
++            int  fd;
++            CHECKED(fd, open( lock->lock, O_WRONLY|O_CREAT|O_EXCL, 0644 ));
++            if (fd >= 0) {
++                char  pidbuf[16];
++                int   len = snprintf(pidbuf, sizeof pidbuf, "%d", (int)getpid());
++                CHECKED(rc, write( fd, pidbuf, len ));
++                CHECKED(rc, close( fd ));
++                lock->locked = 1;
++                CHECKED(rc, unlink( lock->temp ));
++                return 0;
++            }
++        }
+ 
+         CHECKED(rc, lstat( lock->lock, &st_lock ));
+         if (rc == 0 &&
 diff --git a/distrib/sdl-1.2.12/sources.make b/distrib/sdl-1.2.12/sources.make
 index dadcb3f..bd3e02d 100644
 --- a/distrib/sdl-1.2.12/sources.make

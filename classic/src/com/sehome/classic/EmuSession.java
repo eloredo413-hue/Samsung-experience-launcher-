@@ -58,6 +58,12 @@ final class EmuSession {
         File fb = new File(run, "screen.bin");
         fb.delete();
         File log = new File(c.getFilesDir(), "emulator.log");
+        // Only one emulator runs at a time, so lock files left by an earlier run that was killed
+        // are stale; the emulator could mistake a reused process id for a live owner.
+        for (File dir : new File[]{img, ImageStore.dataDir(c, v)}) {
+            File[] l = dir.listFiles();
+            if (l != null) for (File f : l) if (f.getName().endsWith(".lock")) ImageStore.delete(f);
+        }
         int port = 5700 + (int) (Math.random() * 200);
 
         String exe = c.getApplicationInfo().nativeLibraryDir + "/libemu.so";
@@ -82,6 +88,7 @@ final class EmuSession {
         pb.environment().put("HOME", c.getFilesDir().getPath());
         pb.environment().put("ANDROID_SDK_HOME", c.getFilesDir().getPath());
         pb.environment().put("TMPDIR", run.getPath());
+        pb.environment().put("ANDROID_TMP", run.getPath()); // the emulator's temp files; /tmp does not exist on Android
         pb.environment().put("EMU_SHM", fb.getPath());
         pb.environment().put("EMU_INPUT", "1");
         // The guest keeps UTC; its clock is shifted so it shows the phone's local time.

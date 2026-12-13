@@ -55,6 +55,9 @@ the classic 32-bit system calls that bionic uses. musl is also adjusted so it ne
 `rmdir`, `chmod`, `chown`, `symlink`, `mknod`, `pause` or `accept`: Android kills an app process
 for these and only allows their `*at` and `accept4` forms. The emulator locks its disk images
 with `link()` at startup, so without this it stopped right after launch on Android 10.
+Android also refuses hard links in an app's own storage, so the patch makes the emulator's file
+lock fall back to creating the lock file exclusively (`O_CREAT|O_EXCL`); without it the first
+start failed with "Could not write hardware.ini to (null)".
 
 ## Getting the system images
 
