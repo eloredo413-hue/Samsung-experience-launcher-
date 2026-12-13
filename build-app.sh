@@ -50,6 +50,8 @@ java -cp "$TOOLS/dx.jar" com.android.dx.command.Main --dex --min-sdk-version="$M
   --output="$B/classes.dex" "$B/classes"
 cp "$B/base.apk" "$B/unsigned.apk"
 (cd "$B" && zip -q -j unsigned.apk classes.dex)
+# Native executables or libraries: <app dir>/lib/<abi>/lib*.so
+[ -d "$HERE/lib" ] && (cd "$HERE" && zip -q -r "$B/unsigned.apk" lib)
 
 echo "[4/4] Sign"
 java -jar "$TOOLS/uber-apk-signer.jar" -a "$B/unsigned.apk" -o "$B/signed" >/dev/null
