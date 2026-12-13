@@ -591,6 +591,33 @@ index dadcb3f..bd3e02d 100644
      SDL_CONFIG_MAIN_DUMMY := yes
  
      SDL_CFLAGS += -D_GNU_SOURCE=1 -D_REENTRANT
+diff --git a/exec.c b/exec.c
+index c71ef66..f8c2d75 100644
+--- a/exec.c
++++ b/exec.c
+@@ -447,11 +447,17 @@ static void code_gen_alloc(unsigned long tb_size)
+         if (code_gen_buffer_size > (512 * 1024 * 1024))
+             code_gen_buffer_size = (512 * 1024 * 1024);
+ #elif defined(__arm__)
+-        /* Map the buffer below 32M, so we can use direct calls and branches */
+-        flags |= MAP_FIXED;
+-        start = (void *) 0x01000000UL;
+-        if (code_gen_buffer_size > 16 * 1024 * 1024)
+-            code_gen_buffer_size = 16 * 1024 * 1024;
++        /* Generated code calls helpers with direct branches (+-32MB), so the buffer must sit
++         * near the executable. A fixed address can land on the heap, which Linux places at a
++         * random spot up to 32MB above the program, so reserve the space inside our own .bss
++         * instead and map fresh executable memory over that reservation. */
++        {
++            static uint8_t arm_code_reserve[16 * 1024 * 1024 + 4096];
++            flags |= MAP_FIXED;
++            start = (void *)(((unsigned long)arm_code_reserve + 4095) & ~4095UL);
++            if (code_gen_buffer_size > 16 * 1024 * 1024)
++                code_gen_buffer_size = 16 * 1024 * 1024;
++        }
+ #elif defined(__s390x__)
+         /* Map the buffer so that we can use direct calls and branches.  */
+         /* We have a +- 4GB range on the branches; leave some slop.  */
 diff --git a/hw/goldfish_events_device.c b/hw/goldfish_events_device.c
 index dad76ad..8697744 100644
 --- a/hw/goldfish_events_device.c

@@ -1,18 +1,27 @@
 # Early Android
 
 An Android app that boots the first Android releases on your phone, from the **m3 beta of
-November 2007** to **1.5 Cupcake**, using Google's original kernels and system images. Each version
-appears inside a phone of its era, drawn from scratch:
+November 2007** to **1.5 Cupcake**, using Google's original kernels and system images.
 
-| Version | Date | Phone frame |
+Three ways to show it (main menu, Display):
+
+* **Original SDK phone** (default): the red phone and keyboard of Google's own SDK emulator,
+  its 2008 HVGA skin from the Android Open Source Project (Apache 2.0, see `assets/skin/NOTICE`).
+  Every key works, and the skin's highlight shows on the key you hold.
+* **Phone of its era**: phones drawn from scratch, a 2007-style candy bar for m3/m5, a trackball
+  slider for 1.0/1.1 and a white touch phone for 1.5.
+* **Android alone**: Android fills the screen, with a row of its keys beneath.
+
+| Version | Date | Status |
 |---|---|---|
-| m3 (m3-rc20a) | Nov 2007 | red 2007 SDK-style phone with d-pad and thumb keyboard |
-| m5 (m5-rc15) | Feb 2008 | same red phone (not tested yet) |
-| 1.0 | Sep 2008 | black slider with trackball, Call/Home/Menu/Back/End and a keyboard you can show or hide |
-| 1.1 Petit Four | Feb 2009 | same slider |
-| 1.5 Cupcake | Apr 2009 | white touch phone with Home/Menu/trackball/Back/Search and Call/End |
+| m3 (m3-rc20a) | Nov 2007 | tested |
+| m5 (m5-rc15) | Feb 2008 | not tested yet |
+| 1.0 | Sep 2008 | not tested yet |
+| 1.1 Petit Four | Feb 2009 | tested |
+| 1.5 Cupcake | Apr 2009 | not tested yet |
 
-You can also pick **Android alone** to fill the screen with Android and a slim row of keys.
+"Tested" means it booted to the home screen and responded to touch, keys and the terminal in
+the same emulator code built for a PC. On a phone it hasn't been run yet; see Limits.
 
 ## How it works
 
@@ -34,6 +43,8 @@ executable. The app runs it as a child process:
 
 * the shared-screen and stdin bridge (`android/shm-bridge.c`);
 * the clock shift;
+* the ARM code buffer is reserved inside the program, instead of at a fixed address that can
+  overlap the heap on a real phone and crash it;
 * a fix that lets the 2007 m3 kernel receive touch and key input (the emulator waited for a
   driver handshake that only newer kernels perform);
 * build fixes for current compilers, Python 3, and a cross build for ARM.
@@ -67,5 +78,9 @@ classic/emulator/build.sh                   # only to rebuild libemu.so
   refuse to install the app.
 * The first boot of a version optimises its whole system (dexopt) and takes a few minutes. Later
   boots are faster.
-* There is no sound, and no camera, GPS or phone calls.
+* There is no sound, and no camera, GPS or phone calls. The Camera app of these releases shows
+  the test pattern of Google's fake emulator camera. The images have no driver that could take
+  the phone's real camera or microphone.
+* If the app crashes, the main menu shows the reason the next time you open it, with a Share
+  button. If the emulator stops early, its last output is shown.
 * Maps, Market and Google sign-in in these releases talk to servers that no longer exist.

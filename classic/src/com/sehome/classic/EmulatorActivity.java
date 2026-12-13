@@ -32,8 +32,24 @@ public class EmulatorActivity extends Activity implements Choreographer.FrameCal
         session = EmuSession.current;
         if (session == null) { finish(); return; }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        boolean frame = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("frame", true);
-        view = new PhoneView(this, session, frame);
+        int style = getSharedPreferences("prefs", MODE_PRIVATE).getInt("style", PhoneView.STYLE_SKIN);
+        if (PhoneView.images == null) {
+            final android.content.res.AssetManager am = getAssets();
+            final java.util.HashMap<String, Bitmap> cache = new java.util.HashMap<String, Bitmap>();
+            PhoneView.images = new PhoneView.Images() {
+                @Override public Bitmap load(String name) {
+                    if (cache.containsKey(name)) return cache.get(name);
+                    Bitmap b = null;
+                    try {
+                        java.io.InputStream in = am.open("skin/" + name);
+                        try { b = android.graphics.BitmapFactory.decodeStream(in); } finally { in.close(); }
+                    } catch (Exception ignored) {}
+                    cache.put(name, b);
+                    return b;
+                }
+            };
+        }
+        view = new PhoneView(this, session, style);
         view.setListener(this);
         setContentView(view);
         setTitle(session.version.name);

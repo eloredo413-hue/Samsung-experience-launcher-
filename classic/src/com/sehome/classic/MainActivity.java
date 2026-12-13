@@ -52,12 +52,37 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        showCrashReport();
         EmuSession.onExit = new Runnable() {
             @Override public void run() {
                 runOnUiThread(new Runnable() { @Override public void run() { stopService(new Intent(MainActivity.this, EmuService.class)); build(); } });
             }
         };
         build();
+    }
+
+    /** If the app crashed last time, show why, with a way to share it. */
+    private void showCrashReport() {
+        final java.io.File f = App.crashFile(this);
+        if (!f.isFile()) return;
+        String text;
+        try {
+            byte[] b = new byte[(int) Math.min(f.length(), 20000)];
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            int n = in.read(b);
+            in.close();
+            text = new String(b, 0, Math.max(0, n), "UTF-8");
+        } catch (Exception e) { text = String.valueOf(e); }
+        f.delete();
+        final String report = text;
+        new AlertDialog.Builder(this).setTitle("Early Android crashed last time")
+                .setMessage(report)
+                .setPositiveButton("Share report", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_TEXT, report), "Share crash report"));
+                    }
+                }).setNegativeButton("Close", null).show();
     }
 
     private void build() {
@@ -113,18 +138,25 @@ public class MainActivity extends Activity {
         }
 
         bar("Display", "how Android is shown");
-        final boolean frame = prefs.getBoolean("frame", true);
+        final int style = prefs.getInt("style", PhoneView.STYLE_SKIN);
         LinearLayout disp = card();
         LinearLayout r = new LinearLayout(this);
-        r.addView(pill("Phone of its era", frame, new View.OnClickListener() {
-            @Override public void onClick(View v) { prefs.edit().putBoolean("frame", true).apply(); build(); }
-        }));
-        r.addView(pill("Android alone", !frame, new View.OnClickListener() {
-            @Override public void onClick(View v) { prefs.edit().putBoolean("frame", false).apply(); build(); }
-        }));
-        disp.addView(r);
-        disp.addView(text("m3 and m5 appear in the red phone of the 2007 SDK, 1.0 and 1.1 in a slider with a trackball "
-                + "and keyboard, 1.5 in a touch phone. The ••• button above the phone opens the menu.", 13, DIM, false));
+        String[] names = {"Original SDK phone", "Phone of its era", "Android alone"};
+        for (int i = 0; i < 3; i++) {
+            final int st = i;
+            r.addView(pill(names[i], style == i, new View.OnClickListener() {
+                @Override public void onClick(View v) { prefs.edit().putInt("style", st).apply(); build(); }
+            }));
+        }
+        android.widget.HorizontalScrollView rs = new android.widget.HorizontalScrollView(this);
+        rs.addView(r);
+        disp.addView(rs);
+        disp.addView(text(style == PhoneView.STYLE_SKIN
+                ? "The red phone of Google's own SDK emulator (its 2008 skin), with its keyboard. Tap the keys like the real emulator."
+                : style == PhoneView.STYLE_DRAWN
+                ? "m3 and m5 in a 2007-style candy bar, 1.0 and 1.1 in a slider with a trackball, 1.5 in a white touch phone."
+                : "Android fills the screen, with a row of its keys beneath.", 13, DIM, false));
+        disp.addView(text("The \u2022\u2022\u2022 button above the phone opens the menu: main menu, terminal, keyboard, screenshot, power off.", 13, DIM, false));
         list.addView(disp);
 
         bar("SD card", "one per version");

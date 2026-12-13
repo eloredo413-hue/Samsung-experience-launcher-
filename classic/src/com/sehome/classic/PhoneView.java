@@ -33,7 +33,14 @@ final class PhoneView extends View {
     static final int G_NONE = 0, G_HOME = 1, G_MENU = 2, G_BACK = 3, G_SEARCH = 4, G_CALL = 5, G_END = 6,
             G_UP = 7, G_DOWN = 8, G_LEFT = 9, G_RIGHT = 10, G_POWER = 11;
 
-    static final int SHAPE_KEY = 0, SHAPE_BALL = 1, SHAPE_SIDE = 2, SHAPE_DPAD = 3;
+    static final int SHAPE_KEY = 0, SHAPE_BALL = 1, SHAPE_SIDE = 2, SHAPE_DPAD = 3, SHAPE_SKIN = 4;
+
+    /** Original SDK emulator phone (Google's skin), phone drawn here, or Android alone. */
+    static final int STYLE_SKIN = 0, STYLE_DRAWN = 1, STYLE_ALONE = 2;
+
+    /** Loads a skin image from the app's assets/skin folder. */
+    interface Images { Bitmap load(String name); }
+    static Images images;
 
     static final class Button {
         final RectF r;
@@ -41,6 +48,7 @@ final class PhoneView extends View {
         final String label;
         int color, ink;
         boolean pressed;
+        Bitmap img;
         Button(float l, float t, float rr, float b, int key, int shape, int glyph, String label, int color, int ink) {
             r = new RectF(l, t, rr, b);
             this.key = key; this.shape = shape; this.glyph = glyph; this.label = label;
@@ -57,13 +65,14 @@ final class PhoneView extends View {
         final List<Button> buttons = new ArrayList<Button>();
         RectF keyboard;     // keyboard deck, or null
         int keyboardColor;
+        Bitmap device, keyboardImg;  // Google SDK skin images
     }
 
     interface Listener { void onMenu(); }
 
     private EmuSession session;
     private final Layout layout;
-    private final boolean frame;
+    private final boolean frame, skin;
     private boolean keyboardShown;
     private final int phone;
     private Listener listener;
@@ -84,13 +93,15 @@ final class PhoneView extends View {
     private float ballX, ballY, ballAccX, ballAccY;
     private String status = "Starting";
 
-    PhoneView(Context c, EmuSession s, boolean frame) {
+    PhoneView(Context c, EmuSession s, int style) {
         super(c);
         session = s;
-        this.frame = frame;
+        frame = style != STYLE_ALONE;
+        skin = style == STYLE_SKIN && images != null && images.load("device.png") != null;
         phone = s.version.phone;
-        keyboardShown = phone == Versions.PHONE_SDK;
-        layout = frame ? build(phone, keyboardShown) : fullScreen();
+        // 1.5 has an on-screen keyboard; the earlier releases need the phone's keyboard.
+        keyboardShown = skin ? phone != Versions.PHONE_MAGIC : phone == Versions.PHONE_SDK;
+        layout = make();
         p.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         setKeepScreenOn(true);
         setFocusable(true);
@@ -100,12 +111,17 @@ final class PhoneView extends View {
 
     void setStatus(String s) { status = s; postInvalidate(); }
 
-    boolean hasKeyboard() { return phone != Versions.PHONE_MAGIC || !frame; }
+    boolean hasKeyboard() { return skin || phone != Versions.PHONE_MAGIC || !frame; }
+
+    private Layout make() {
+        return skin ? buildSkin(keyboardShown) : frame ? build(phone, keyboardShown) : fullScreen();
+    }
 
     void toggleKeyboard() {
         keyboardShown = !keyboardShown;
-        Layout n = frame ? build(phone, keyboardShown) : fullScreen();
+        Layout n = make();
         layout.body = n.body; layout.screen = n.screen; layout.keyboard = n.keyboard;
+        layout.keyboardImg = n.keyboardImg; layout.device = n.device;
         layout.buttons.clear(); layout.buttons.addAll(n.buttons);
         layout.bodyBottom = n.bodyBottom; layout.chin = n.chin;
         requestLayout();
@@ -180,6 +196,59 @@ final class PhoneView extends View {
                 bottom = keyboard(l, 18, bottom + 14, 352, 0xFFF7F7F3, 0xFF222222) + 14;
             }
             l.body = new RectF(0, 0, 370, bottom);
+        }
+        return l;
+    }
+
+    // The HVGA skin of the Android SDK emulator (AOSP development/emulator/skins/HVGA, 2008,
+    // Apache 2.0): coordinates come from its layout file.
+    private static final Object[][] SKIN_KEYS = {
+        {"menu.png", 147, 555, K_MENU}, {"home.png", 48, 590, K_HOME}, {"back.png", 286, 590, K_BACK},
+        {"arrow_up.png", 140, 595, K_UP}, {"arrow_down.png", 140, 656, K_DOWN},
+        {"arrow_left.png", 111, 598, K_LEFT}, {"arrow_right.png", 222, 598, K_RIGHT},
+        {"select.png", 142, 626, K_CENTER}, {"send.png", 48, 646, K_CALL}, {"end.png", 286, 646, K_END},
+        {"power.png", -38, 52, K_POWER}, {"volume_up.png", 362, 260, K_VOLUP}, {"volume_down.png", 362, 310, K_VOLDN},
+    };
+    private static final int[][] SKIN_KEYBOARD = {
+        {2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+        {16, 17, 18, 19, 20, 21, 22, 23, 24, 25},
+        {30, 31, 32, 33, 34, 35, 36, 37, 38, K_DEL},
+        {K_SHIFT, 44, 45, 46, 47, 48, 49, 50, K_DOT, K_ENTER},
+        {K_ALT, K_SYM, K_AT, K_SPACE, -1, -1, -1, K_SLASH, K_COMMA, 100},
+    };
+
+    private Layout buildSkin(boolean kbd) {
+        Layout l = new Layout();
+        l.device = images.load("device.png");
+        l.screen = new RectF(31, 72, 351, 552);
+        l.body = new RectF(0, 0, l.device.getWidth(), l.device.getHeight());
+        for (Object[] k : SKIN_KEYS) {
+            Bitmap b = images.load((String) k[0]);
+            if (b == null) continue;
+            int x = (Integer) k[1], y = (Integer) k[2];
+            Button bt = new Button(x, y, x + b.getWidth(), y + b.getHeight(), (Integer) k[3], SHAPE_SKIN, G_NONE, null, 0, 0);
+            bt.img = b;
+            l.buttons.add(bt);
+        }
+        if (kbd) {
+            l.keyboardImg = images.load("keyboard.png");
+            Bitmap key = images.load("key.png"), space = images.load("spacebar.png");
+            if (l.keyboardImg != null && key != null) {
+                float kx = (l.body.width() - l.keyboardImg.getWidth()) / 2, ky = l.body.bottom + 6;
+                l.keyboard = new RectF(kx, ky, kx + l.keyboardImg.getWidth(), ky + l.keyboardImg.getHeight());
+                for (int r = 0; r < SKIN_KEYBOARD.length; r++) {
+                    for (int c = 0; c < 10; c++) {
+                        int code = SKIN_KEYBOARD[r][c];
+                        if (code < 0) continue;
+                        Bitmap img = code == K_SPACE && space != null ? space : key;
+                        float x = kx + 37 * c, y = ky + 36 * r;
+                        Button bt = new Button(x, y, x + img.getWidth(), y + img.getHeight(), code, SHAPE_SKIN, G_NONE, null, 0, 0);
+                        bt.img = img;
+                        l.buttons.add(bt);
+                    }
+                }
+                l.body = new RectF(l.body.left, l.body.top, l.body.right, l.keyboard.bottom);
+            }
         }
         return l;
     }
@@ -270,6 +339,9 @@ final class PhoneView extends View {
     private void computeMatrix(int w, int h) {
         if (w == 0 || h == 0) return;
         RectF b = new RectF(layout.body);
+        for (Button bt : layout.buttons) {
+            b.left = Math.min(b.left, bt.r.left); b.right = Math.max(b.right, bt.r.right);
+        }
         b.inset(frame ? -14 : 0, frame ? -14 : 0);
         b.top -= 36; // room for the menu button
         float s = Math.min(w / b.width(), h / b.height());
@@ -327,11 +399,18 @@ final class PhoneView extends View {
         c.drawColor(0xFF16171A);
         c.save();
         c.concat(toView);
-        if (frame) drawBody(c);
+        if (skin) drawSkin(c);
+        else if (frame) drawBody(c);
         drawScreen(c);
         for (Button b : layout.buttons) drawButton(c, b);
         c.restore();
         drawMenuButton(c);
+    }
+
+    private void drawSkin(Canvas c) {
+        Bitmap d = layout.device;
+        c.drawBitmap(d, null, new RectF(0, 0, d.getWidth(), d.getHeight()), bmp);
+        if (layout.keyboardImg != null) c.drawBitmap(layout.keyboardImg, null, layout.keyboard, bmp);
     }
 
     private void drawBody(Canvas c) {
@@ -384,7 +463,7 @@ final class PhoneView extends View {
 
     private void drawScreen(Canvas c) {
         RectF s = layout.screen;
-        if (frame) {
+        if (frame && !skin) {
             p.setColor(layout.bezel);
             c.drawRoundRect(new RectF(s.left - 8, s.top - 8, s.right + 8, s.bottom + 8), 10, 10, p);
         }
@@ -410,6 +489,10 @@ final class PhoneView extends View {
     private void drawButton(Canvas c, Button b) {
         RectF r = b.r;
         switch (b.shape) {
+            case SHAPE_SKIN:
+                // The skin's button images are the highlight shown while a key is held.
+                if (b.pressed && b.img != null) c.drawBitmap(b.img, null, r, bmp);
+                return;
             case SHAPE_DPAD: {
                 p.setShader(new RadialGradient(r.centerX(), r.centerY() - r.height() / 4, r.width() / 1.6f,
                         0xFF55565C, b.color, Shader.TileMode.CLAMP));
