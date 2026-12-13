@@ -35,16 +35,30 @@ final class Versions {
     private static final String CLASSIC_IPA =
             "https://github.com/sys-rom/AndroidClassic/releases/download/1.1/AndroidClassic.ipa";
 
+    /** Copies of the 0.9 beta SDK (Windows and Mac; the system images are the same in each). */
+    private static final String SDK09 = "https://github.com/johnhasani11236-hash/Android-0.9-beta/releases/download/v0.9/";
+    /** Internet Archive copies of files Google removed, if it saved them (raw file at any date). */
+    private static final String WAYBACK = "https://web.archive.org/web/2008id_/http://dl.google.com/android/";
+
     static final Version[] ALL = {
         new Version("m3", "m3", "Milestone 3 beta", "Nov 2007", "Linux 2.6.23", PHONE_SDK, 96, true,
                 "The first public SDK build, m3-rc20a. Shown in the phone of the 2007 SDK emulator.",
                 new Source("Android Classic package (m3 and 1.1, 194 MB)", CLASSIC_IPA, "Android m3.app/images"),
                 new Source("Google SDK m3-rc20a", G + "android_sdk_linux_m3-rc20a.zip", "tools/lib/images", "lib/images")),
         new Version("m5", "m5", "Milestone 5 beta", "Feb 2008", "Linux 2.6.23", PHONE_SDK, 96, false,
-                "The m5-rc15 SDK build, the last one before the new 0.9 look. Not tested yet. Google lists "
-                        + "this SDK as no longer available, so the download may fail: import the SDK zip if you have it.",
-                new Source("Google SDK m5-rc15", G + "android-sdk_m5-rc15_linux-x86.zip", "tools/lib/images", "lib/images"),
-                new Source("Google SDK m5-rc14", G + "android-sdk_m5-rc14_linux-x86.zip", "tools/lib/images", "lib/images")),
+                "The m5-rc15 SDK build, with the reworked home screen and apps. Google has removed this SDK; "
+                        + "Download tries copies the Internet Archive may have kept, or import the SDK zip if you have it.",
+                new Source("Internet Archive: m5-rc15 (Linux)", WAYBACK + "android-sdk_m5-rc15_linux-x86.zip", "tools/lib/images", "lib/images"),
+                new Source("Internet Archive: m5-rc15 (Windows)", WAYBACK + "android-sdk_m5-rc15_windows.zip", "tools/lib/images", "lib/images"),
+                new Source("Internet Archive: m5-rc15 (Mac)", WAYBACK + "android-sdk_m5-rc15_mac-x86.zip", "tools/lib/images", "lib/images"),
+                new Source("Internet Archive: m5-rc14 (Linux)", WAYBACK + "android-sdk_m5-rc14_linux-x86.zip", "tools/lib/images", "lib/images"),
+                new Source("Google SDK m5-rc15", G + "android-sdk_m5-rc15_linux-x86.zip", "tools/lib/images", "lib/images")),
+        new Version("0.9", "0.9", "Beta", "Aug 2008", "Linux 2.6.25", PHONE_DREAM, 96, true,
+                "The 0.9 beta SDK, a month before the first phone: the new home screen, sliding drawer and "
+                        + "notification shade. Images checked against Google's published checksum.",
+                new Source("0.9 beta SDK copy on GitHub (Windows zip, 89 MB)", SDK09 + "android-sdk-windows-0.9_beta.zip", "tools/lib/images"),
+                new Source("0.9 beta SDK copy on GitHub (Mac zip)", SDK09 + "android-sdk-mac_x86-0.9_beta.zip", "tools/lib/images"),
+                new Source("Internet Archive: 0.9 beta (Linux)", WAYBACK + "android-sdk-linux_x86-0.9_beta.zip", "tools/lib/images")),
         new Version("1.0", "1.0", "Base", "Sep 2008", "Linux 2.6.25", PHONE_DREAM, 96, false,
                 "The release the first Android phone shipped with (SDK 1.0_r2).",
                 new Source("Google SDK 1.0_r2", G + "android-sdk-linux_x86-1.0_r2.zip", "tools/lib/images", "lib/images"),

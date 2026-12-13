@@ -105,6 +105,8 @@ public class TerminalActivity extends Activity {
         setContentView(root);
 
         append("Connecting to the shell of Android " + s.version.name + "…\n");
+        s.watch.pause(); // the shell takes one connection; the camera watcher gets it back on close
+        watched = s;
         new Thread("shell") {
             @Override public void run() { pump(s.shellPort); }
         }.start();
@@ -161,10 +163,13 @@ public class TerminalActivity extends Activity {
         scroll.post(new Runnable() { @Override public void run() { scroll.fullScroll(View.FOCUS_DOWN); } });
     }
 
+    private EmuSession watched;
+
     @Override
     protected void onDestroy() {
         open = false;
         try { if (socket != null) socket.close(); } catch (Exception ignored) {}
+        if (watched != null) watched.watch.resumeWatch();
         super.onDestroy();
     }
 }

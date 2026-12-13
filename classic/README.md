@@ -1,7 +1,7 @@
 # Early Android
 
 An Android app that boots the first Android releases on your phone, from the **m3 beta of
-November 2007** to **1.5 Cupcake**, using Google's original kernels and system images.
+November 2007** through the m5 and 0.9 betas to **1.5 Cupcake**, using Google's original kernels and system images.
 
 Three ways to show it (main menu, Display):
 
@@ -15,7 +15,8 @@ Three ways to show it (main menu, Display):
 | Version | Date | Status |
 |---|---|---|
 | m3 (m3-rc20a) | Nov 2007 | tested |
-| m5 (m5-rc15) | Feb 2008 | not tested yet; Google marks the m5 SDK as no longer available, so it may only work by import |
+| m5 (m5-rc15) | Feb 2008 | not tested; Google removed the m5 SDK and no copy has been found. Download tries the Internet Archive; otherwise import the zip |
+| 0.9 beta | Aug 2008 | tested; images from a GitHub copy of the Windows SDK, MD5 matches Google's |
 | 1.0 | Sep 2008 | not tested yet |
 | 1.1 Petit Four | Feb 2009 | tested |
 | 1.5 Cupcake | Apr 2009 | not tested yet |
@@ -37,7 +38,23 @@ executable. The app runs it as a child process:
   connects to it, which gives you Android's own root shell.
 * **Clock**: these releases run in UTC, so the virtual clock is shifted by your time zone
   (`EMU_TZ_OFFSET`).
-* **SD card**: each version gets its own FAT32 card image (64 MB to 2 GB).
+* **SD card**: each version gets its own FAT32 card image (64 MB to 2 GB). **Add music (MP3)**
+  copies songs into its `Music` folder while that version is off (`FatDisk.java`), and the old
+  Music app finds them at the next start.
+* **Sound**: the emulator runs with `-audio wav` and `EMU_AUDIO`: its sound output goes into a
+  ring buffer in a shared file (header `EAUD`, rate, channels, bits, size, bytes written), which
+  `AudioOut` plays through the phone's speaker.
+* **Camera**: `ShellWatch` follows the guest's `CameraService` log through the shell port. While
+  the old Camera app shows its preview, the phone's back camera replaces the stand-in camera's
+  checkerboard (only those colours are replaced, so the app's own buttons stay on top). It is
+  styled like the camera of the time (`CameraFeed.Look`): a QCIF prototype look for m3/m5, the
+  HTC Dream's soft, warm 3.2 MP for 0.9 to 1.1, the HTC Magic for 1.5. Taking a picture saves a
+  photo in that size and quality to Pictures/Early Android on the phone. The Terminal borrows the
+  shell port while it is open.
+
+m3 has neither a Camera nor a Music app, so these do nothing there (the music options are hidden).
+0.9 and 1.1 have both and were tested: an MP3 copied onto the card played through the shared
+sound buffer, and the camera preview, shutter and exit were all detected.
 
 `emulator/goldfish-r20.patch` holds every change made to the emulator source:
 
@@ -68,7 +85,15 @@ The images belong to Google and aren't in this repository. In the app, tap a ver
   which carries Google's original m3 and 1.1 images. One download installs both versions;
 * then the original SDK zips in Google's archive (`dl.google.com/android/archives/…`). Google's
   [SDK archive page](https://developer.android.com/sdk/older_releases) marks the m3 rc22a/rc37a,
-  m5 and 0.9 SDKs as no longer available; 1.0, 1.1 and 1.5 are still listed.
+  m5 and 0.9 SDKs as no longer available; 1.0, 1.1 and 1.5 are still listed;
+* for 0.9 beta, a [GitHub copy](https://github.com/johnhasani11236-hash/Android-0.9-beta) of the
+  Windows and Mac SDKs (the Windows zip's MD5, `305031ad8335d1b6040bdd5a65349d6d`, is the one
+  Google published);
+* for m5 (and 0.9 as a last resort), the Internet Archive's saved copy of the original Google
+  download, if it has one. No copy of the m5 SDK has been confirmed anywhere.
+
+Prerelease builds that are lost and not offered: m3-rc22a and m3-rc37a (bug-fix updates of
+m3-rc20a), m5-rc14 (the m5 before rc15, tried as an m5 fallback).
 
 Only the four image files are kept.
 * **Import a zip with the images…**: any zip that contains `kernel-qemu`, `ramdisk.img`,
@@ -88,9 +113,9 @@ classic/emulator/build.sh                   # only to rebuild libemu.so
   refuse to install the app.
 * The first boot of a version optimises its whole system (dexopt) and takes a few minutes. Later
   boots are faster.
-* There is no sound, and no camera, GPS or phone calls. The Camera app of these releases shows
-  the test pattern of Google's fake emulator camera. The images have no driver that could take
-  the phone's real camera or microphone.
+* No microphone, GPS or phone calls. The camera is shown over the old Camera app rather than fed
+  into it: the photo the old Android saves on its own SD card is still the stand-in camera's
+  pattern; the real photo goes to the phone's gallery.
 * If the app crashes, the main menu shows the reason the next time you open it, with a Share
   button. If the emulator stops early, its last output is shown.
 * Maps, Market and Google sign-in in these releases talk to servers that no longer exist.

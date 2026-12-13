@@ -30,15 +30,23 @@ final class EmuSession {
     private volatile boolean exited;
     private volatile int exitCode;
     private MappedByteBuffer fb;
+    final ShellWatch watch;
+    private final AudioOut audio;
     final long started = System.currentTimeMillis();
 
-    private EmuSession(Versions.Version v, Process p, File log, File fb, int port) {
+    private EmuSession(Versions.Version v, Process p, File log, File fb, int port, File sound) {
         version = v; process = p; this.log = log; fbFile = fb; shellPort = port;
         input = p.getOutputStream();
+        watch = new ShellWatch(port);
+        watch.start();
+        audio = new AudioOut(sound);
+        audio.start();
         new Thread("emu-wait") {
             @Override public void run() {
                 try { exitCode = process.waitFor(); } catch (InterruptedException ignored) {}
                 exited = true;
+                watch.quit();
+                audio.quit();
                 synchronized (EmuSession.class) { if (current == EmuSession.this) current = null; }
                 if (onExit != null) onExit.run();
             }
@@ -78,7 +86,7 @@ final class EmuSession {
         if (sd.isFile()) { a.add("-sdcard"); a.add(sd.getPath()); }
         a.add("-memory"); a.add(String.valueOf(v.ramMb));
         a.add("-no-window");
-        a.add("-noaudio");
+        a.add("-audio"); a.add("wav"); // with EMU_AUDIO: sound goes to a shared ring that AudioOut plays
         a.add("-no-snapshot");
         a.add("-dns-server"); a.add("8.8.8.8,1.1.1.1");
         a.add("-shell-serial"); a.add("tcp:127.0.0.1:" + port + ",server,nowait");
@@ -91,13 +99,16 @@ final class EmuSession {
         pb.environment().put("ANDROID_TMP", run.getPath()); // the emulator's temp files; /tmp does not exist on Android
         pb.environment().put("EMU_SHM", fb.getPath());
         pb.environment().put("EMU_INPUT", "1");
+        File sound = new File(run, "sound.bin");
+        sound.delete();
+        pb.environment().put("EMU_AUDIO", sound.getPath());
         // The guest keeps UTC; its clock is shifted so it shows the phone's local time.
         pb.environment().put("EMU_TZ_OFFSET",
                 String.valueOf(TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000));
         pb.redirectErrorStream(true);
         pb.redirectOutput(log);
         Process p = pb.start();
-        EmuSession s = new EmuSession(v, p, log, fb, port);
+        EmuSession s = new EmuSession(v, p, log, fb, port, sound);
         current = s;
         return s;
     }

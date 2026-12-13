@@ -616,6 +616,104 @@ index a8b18da..adde5ce 100644
  
          CHECKED(rc, lstat( lock->lock, &st_lock ));
          if (rc == 0 &&
+diff --git a/audio/audio.c b/audio/audio.c
+index 7acd3d7..6306826 100644
+--- a/audio/audio.c
++++ b/audio/audio.c
+@@ -67,9 +67,8 @@ static struct audio_driver *drvtab[] = {
+     &oss_audio_driver,
+ #endif
+     &no_audio_driver,
+-#if 0  /* disabled WAV audio for now - until we find a user-friendly way to use it */
++    /* "-audio wav": with EMU_AUDIO set, sound goes to a shared ring the app plays */
+     &wav_audio_driver
+-#endif
+ };
+ 
+ 
+diff --git a/audio/wavaudio.c b/audio/wavaudio.c
+index 62ba42d..a113c30 100644
+--- a/audio/wavaudio.c
++++ b/audio/wavaudio.c
+@@ -34,6 +34,49 @@
+ 
+ /** VOICE OUT  (Saving to a .WAV file)
+  **/
++/* EMU_AUDIO=<file>: instead of a .wav file, the sound goes to a ring buffer in a shared,
++ * memory-mapped file that the Android app plays. Header (little endian, 64 bytes):
++ *   0 magic 'EAUD', 4 rate, 8 channels, 12 bits, 16 ring size, 20 bytes written (wraps) */
++#include <sys/mman.h>
++#include <fcntl.h>
++#include <unistd.h>
++#define RING_HDR   64
++#define RING_SIZE  (256 * 1024)
++static volatile uint8_t *ring;
++
++static int ring_open (const char *path, int freq, int nch, int bits)
++{
++    int fd = open (path, O_RDWR | O_CREAT | O_TRUNC, 0600);
++    void *m;
++    if (fd < 0) return -1;
++    if (ftruncate (fd, RING_HDR + RING_SIZE) < 0) { close (fd); return -1; }
++    m = mmap (NULL, RING_HDR + RING_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++    close (fd);
++    if (m == MAP_FAILED) return -1;
++    ring = m;
++    ((volatile uint32_t *) ring)[1] = freq;
++    ((volatile uint32_t *) ring)[2] = nch;
++    ((volatile uint32_t *) ring)[3] = bits;
++    ((volatile uint32_t *) ring)[4] = RING_SIZE;
++    ((volatile uint32_t *) ring)[5] = 0;
++    __sync_synchronize ();
++    ((volatile uint32_t *) ring)[0] = 0x44554145;
++    return 0;
++}
++
++static void ring_put (const uint8_t *src, int len)
++{
++    uint32_t pos = ((volatile uint32_t *) ring)[5];
++    while (len > 0) {
++        int off = pos % RING_SIZE, n = RING_SIZE - off;
++        if (n > len) n = len;
++        memcpy ((uint8_t *) ring + RING_HDR + off, src, n);
++        src += n; len -= n; pos += n;
++    }
++    __sync_synchronize ();
++    ((volatile uint32_t *) ring)[5] = pos;
++}
++
+ typedef struct WAVVoiceOut {
+     HWVoiceOut hw;
+     QEMUFile *f;
+@@ -85,7 +128,10 @@ static int wav_out_run (HWVoiceOut *hw, int live)
+         dst = advance (wav->pcm_buf, rpos << hw->info.shift);
+ 
+         hw->clip (dst, src, convert_samples);
+-        qemu_put_buffer (wav->f, dst, convert_samples << hw->info.shift);
++        if (ring)
++            ring_put (dst, convert_samples << hw->info.shift);
++        else
++            qemu_put_buffer (wav->f, dst, convert_samples << hw->info.shift);
+ 
+         rpos = (rpos + convert_samples) % hw->samples;
+         samples -= convert_samples;
+@@ -161,6 +207,16 @@ static int wav_out_init (HWVoiceOut *hw, struct audsettings *as)
+     le_store (hdr + 28, hw->info.freq << (bits16 + stereo), 4);
+     le_store (hdr + 32, 1 << (bits16 + stereo), 2);
+ 
++    if (getenv ("EMU_AUDIO")) {
++        if (ring_open (getenv ("EMU_AUDIO"), hw->info.freq, hw->info.nchannels, bits16 ? 16 : 8) < 0) {
++            dolog ("Could not map the sound buffer `%s': %s\n", getenv ("EMU_AUDIO"), strerror (errno));
++            qemu_free (wav->pcm_buf);
++            wav->pcm_buf = NULL;
++            return -1;
++        }
++        return 0;
++    }
++
+     wav->f = qemu_fopen (conf_out.wav_path, "wb");
+     if (!wav->f) {
+         dolog ("Failed to open wave file `%s'\nReason: %s\n",
 diff --git a/distrib/sdl-1.2.12/sources.make b/distrib/sdl-1.2.12/sources.make
 index dadcb3f..bd3e02d 100644
 --- a/distrib/sdl-1.2.12/sources.make

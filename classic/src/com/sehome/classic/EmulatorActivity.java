@@ -21,7 +21,11 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 /** Shows the running Android in its phone. Leaving keeps it running; Power off stops it. */
-public class EmulatorActivity extends Activity implements Choreographer.FrameCallback, PhoneView.Listener {
+public class EmulatorActivity extends Activity implements Choreographer.FrameCallback, PhoneView.Listener,
+        ShellWatch.Listener {
+    private static final int ASK_CAMERA = 7;
+    private CameraFeed feed;
+    private boolean askedCamera;
     private PhoneView view;
     private EmuSession session;
     private boolean resumed, exitShown;
@@ -59,6 +63,66 @@ public class EmulatorActivity extends Activity implements Choreographer.FrameCal
             }
         };
         if (!session.running()) onEmulatorExit();
+        ShellWatch.listener = this;
+    }
+
+    // ---------------------------------------------------------------- camera
+
+    /** The old Camera app started or stopped its preview (or came back from a photo). */
+    @Override public void onPreview(final boolean on) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            if (on) cameraOn(); else cameraOff();
+        } });
+    }
+
+    @Override public void onShutter() {
+        final CameraFeed f = feed;
+        if (f == null) return;
+        f.freeze(true);
+        new Thread("photo") {
+            @Override public void run() {
+                String msg;
+                try { msg = "Photo saved to Pictures/Early Android (" + CameraFeed.lookFor(session.version).name + ")"; f.savePhoto(session.version.id); }
+                catch (Exception e) { msg = "Could not save the photo: " + e.getMessage(); }
+                final String m = msg;
+                runOnUiThread(new Runnable() { @Override public void run() {
+                    Toast.makeText(EmulatorActivity.this, m, Toast.LENGTH_LONG).show();
+                } });
+            }
+        }.start();
+    }
+
+    private void cameraOn() {
+        if (!resumed) return;
+        if (feed != null) { feed.freeze(false); return; }
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (!askedCamera) {
+                askedCamera = true;
+                requestPermissions(new String[]{android.Manifest.permission.CAMERA}, ASK_CAMERA);
+            }
+            return;
+        }
+        final CameraFeed f = new CameraFeed(this, CameraFeed.lookFor(session.version), new CameraFeed.Sink() {
+            @Override public void frame(int[] argb, int w, int h) { view.setCamera(argb, w, h); }
+        });
+        try {
+            f.start();
+            feed = f;
+        } catch (Exception e) {
+            f.stop();
+            Toast.makeText(this, "Could not open the camera: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void cameraOff() {
+        if (feed != null) { feed.stop(); feed = null; }
+        view.setCamera(null, 0, 0);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        if (req == ASK_CAMERA && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+                && session.watch.previewOn()) cameraOn();
     }
 
     @Override
@@ -70,12 +134,14 @@ public class EmulatorActivity extends Activity implements Choreographer.FrameCal
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         Choreographer.getInstance().postFrameCallback(this);
+        if (session != null && session.watch.previewOn()) cameraOn();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         resumed = false;
+        cameraOff(); // never hold the phone's camera in the background
         Choreographer.getInstance().removeFrameCallback(this);
     }
 

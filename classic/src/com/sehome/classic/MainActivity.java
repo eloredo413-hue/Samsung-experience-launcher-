@@ -199,6 +199,12 @@ public class MainActivity extends Activity {
             items.add(ok ? "Download again" : "Download");
             acts.add(new Runnable() { @Override public void run() { download(v); } });
         }
+        if (ok && !v.id.equals("m3")) { // m3 has no Music app
+            items.add("Add music (MP3)…");
+            acts.add(new Runnable() { @Override public void run() { pickMusic(v); } });
+            items.add("Music on the SD card…");
+            acts.add(new Runnable() { @Override public void run() { musicList(v); } });
+        }
         items.add("Import a zip with the images…");
         acts.add(new Runnable() { @Override public void run() { pickZip(v); } });
         if (ok) {
@@ -299,9 +305,129 @@ public class MainActivity extends Activity {
         startActivityForResult(i, PICK_ZIP);
     }
 
+    // ---------------------------------------------------------------- music on the SD card
+
+    private static final int PICK_MUSIC = 12;
+    private Versions.Version musicFor;
+
+    private boolean cardFree(Versions.Version v) {
+        EmuSession s = EmuSession.current;
+        if (s != null && s.running() && s.version == v) {
+            new AlertDialog.Builder(this).setMessage("Power off Android " + v.name
+                    + " first. Its SD card can only be changed while it is off; the songs appear in Music at the next start.")
+                    .setPositiveButton("OK", null).show();
+            return false;
+        }
+        return true;
+    }
+
+    private void pickMusic(Versions.Version v) {
+        if (!cardFree(v)) return;
+        musicFor = v;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("audio/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/mpeg", "audio/mp3", "audio/x-wav", "audio/wav", "audio/midi", "audio/ogg", "audio/*"});
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(i, PICK_MUSIC);
+    }
+
+    private void addMusic(final Versions.Version v, final java.util.List<Uri> uris) {
+        run(v, "Copying music to the SD card", new Job() {
+            @Override public String go(ImageStore.Progress p) throws Exception {
+                java.io.File card = ImageStore.sdCard(MainActivity.this, v);
+                if (!card.isFile()) SdCard.create(card, prefs.getInt("sd", 256));
+                StringBuilder done = new StringBuilder();
+                FatDisk d = new FatDisk(card);
+                try {
+                    int music = d.folder("Music");
+                    int k = 0;
+                    for (Uri u : uris) {
+                        if (p.cancelled()) throw new java.io.IOException("Cancelled");
+                        String name = "song.mp3";
+                        long size = -1;
+                        Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null);
+                        if (c != null) {
+                            if (c.moveToFirst()) {
+                                if (!c.isNull(0)) name = c.getString(0);
+                                if (!c.isNull(1)) size = c.getLong(1);
+                            }
+                            c.close();
+                        }
+                        k++;
+                        p.update("Copying " + name + " (" + k + " of " + uris.size() + ")", 0, -1);
+                        if (size < 0) throw new java.io.IOException("Android did not say how big " + name + " is.");
+                        InputStream in = getContentResolver().openInputStream(u);
+                        try { d.add(music, name, in, size); } finally { in.close(); }
+                        done.append("• ").append(FatDisk.cleanName(name)).append('\n');
+                    }
+                } finally { d.close(); }
+                return "Copied to the SD card's Music folder:\n\n" + done
+                        + "\nOpen Music in Android " + v.name + " after it starts. Sound comes from your phone's speaker.";
+            }
+        });
+    }
+
+    private void musicList(final Versions.Version v) {
+        if (!cardFree(v)) return;
+        java.io.File card = ImageStore.sdCard(this, v);
+        final java.util.List<FatDisk.Entry> songs = new java.util.ArrayList<FatDisk.Entry>();
+        long free = 0;
+        if (card.isFile()) {
+            try {
+                FatDisk d = new FatDisk(card);
+                try {
+                    for (FatDisk.Entry e : d.list(d.folder("Music"))) if (!e.dir) songs.add(e);
+                    free = d.freeBytes();
+                } finally { d.close(); }
+            } catch (Exception e) {
+                toast("Could not read the SD card: " + e.getMessage());
+                return;
+            }
+        }
+        if (songs.isEmpty()) {
+            toast("No music on Android " + v.name + "'s SD card yet");
+            return;
+        }
+        String[] names = new String[songs.size()];
+        for (int i = 0; i < names.length; i++) names[i] = songs.get(i).name + "  ·  " + (songs.get(i).size * 10 / 1048576) / 10.0 + " MB";
+        final boolean[] pick = new boolean[names.length];
+        new AlertDialog.Builder(this)
+                .setTitle("Music · " + (free >> 20) + " MB free")
+                .setMultiChoiceItems(names, pick, new DialogInterface.OnMultiChoiceClickListener() {
+                    @Override public void onClick(DialogInterface d, int w, boolean on) { pick[w] = on; }
+                })
+                .setPositiveButton("Remove selected", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface di, int w) {
+                        try {
+                            FatDisk d = new FatDisk(ImageStore.sdCard(MainActivity.this, v));
+                            int n = 0;
+                            try {
+                                for (FatDisk.Entry e : d.list(d.folder("Music")))
+                                    for (int i = 0; i < pick.length; i++)
+                                        if (pick[i] && !e.dir && e.name.equals(songs.get(i).name)) { d.remove(e); n++; }
+                            } finally { d.close(); }
+                            toast(n == 1 ? "Removed 1 song" : "Removed " + n + " songs");
+                        } catch (Exception e) {
+                            toast("Could not change the SD card: " + e.getMessage());
+                        }
+                    }
+                })
+                .setNegativeButton("Close", null).show();
+    }
+
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == PICK_MUSIC) {
+            if (res != RESULT_OK || data == null || musicFor == null) return;
+            java.util.List<Uri> uris = new java.util.ArrayList<Uri>();
+            if (data.getClipData() != null)
+                for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+            else if (data.getData() != null) uris.add(data.getData());
+            if (!uris.isEmpty()) addMusic(musicFor, uris);
+            return;
+        }
         if (req != PICK_ZIP || res != RESULT_OK || data == null || importFor == null) return;
         final Uri uri = data.getData();
         final Versions.Version v = importFor;
@@ -359,7 +485,7 @@ public class MainActivity extends Activity {
                         @Override public boolean cancelled() { return cancel[0]; }
                     });
                     good = true;
-                    msg = "Android " + v.name + " is ready.\n\nImages taken from: " + dir;
+                    msg = dir.startsWith("Copied") ? dir : "Android " + v.name + " is ready.\n\nImages taken from: " + dir;
                 } catch (Exception e) {
                     msg = cancel[0] ? "Cancelled." : "That did not work:\n\n" + e.getMessage()
                             + "\n\nYou can also import a zip that holds kernel-qemu, ramdisk.img, system.img and userdata.img.";

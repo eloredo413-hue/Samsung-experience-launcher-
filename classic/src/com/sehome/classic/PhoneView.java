@@ -84,6 +84,67 @@ final class PhoneView extends View {
     private int backlight = 255;
     private byte[] row;
 
+    // ---- the phone's own camera shown in place of the old Camera app's test pattern
+    private volatile int[] cam;          // ARGB, camW x camH, upright for a phone held upright
+    private volatile int camW, camH, camSeq;
+    private int camDrawn = -1;
+    private Bitmap mixed;
+    private int[] mixPix;
+    private short[] raw565;
+    private static boolean[] KEY;
+
+    /** Shows {@code argb} (w x h) wherever the guest draws its fake camera; null stops it. */
+    void setCamera(int[] argb, int w, int h) {
+        camW = w; camH = h; cam = argb; camSeq++;
+        post(new Runnable() { @Override public void run() { if (pollCamera()) invalidate(); } });
+    }
+
+    /** Colors of the checkerboard and moving square of the SDK's stand-in camera (RGB565). */
+    private static boolean[] key() {
+        if (KEY != null) return KEY;
+        boolean[] k = new boolean[65536];
+        int[][] refs = {{16, 16, 16, 14}, {224, 228, 224, 14}, {136, 140, 136, 5}, {128, 128, 128, 6}, {80, 80, 80, 5}, {40, 40, 40, 5}};
+        for (int v = 0; v < 65536; v++) {
+            int r = (v >> 11) << 3, g = ((v >> 5) & 63) << 2, b = (v & 31) << 3;
+            for (int[] q : refs)
+                if (Math.abs(r - q[0]) <= q[3] && Math.abs(g - q[1]) <= q[3] && Math.abs(b - q[2]) <= q[3]) { k[v] = true; break; }
+        }
+        return KEY = k;
+    }
+
+    private boolean pollCamera() {
+        int[] c = cam;
+        if (c == null || screen == null || screen.getConfig() != Bitmap.Config.RGB_565) {
+            boolean had = camDrawn != -1;
+            camDrawn = -1;
+            return had;
+        }
+        if (camDrawn == camSeq && !camDirty) return false;
+        camDirty = false;
+        camDrawn = camSeq;
+        int w = screen.getWidth(), h = screen.getHeight(), n = w * h;
+        if (mixed == null || mixed.getWidth() != w || mixed.getHeight() != h) {
+            mixed = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            mixPix = new int[n];
+            raw565 = new short[n];
+        }
+        java.nio.ShortBuffer sb = java.nio.ShortBuffer.wrap(raw565);
+        screen.copyPixelsToBuffer(sb);
+        boolean[] k = key();
+        int cw = camW, ch = camH;
+        for (int y = 0; y < h; y++) {
+            int cy = y * ch / h;
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x, v = raw565[i] & 0xFFFF;
+                if (k[v]) mixPix[i] = c[cy * cw + x * cw / w];
+                else mixPix[i] = 0xFF000000 | (((v >> 11) << 3) << 16) | ((((v >> 5) & 63) << 2) << 8) | ((v & 31) << 3);
+            }
+        }
+        mixed.setPixels(mixPix, 0, w, 0, 0, w, h);
+        return true;
+    }
+    private boolean camDirty;
+
     private final Matrix toView = new Matrix(), toPhone = new Matrix();
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -385,6 +446,8 @@ final class PhoneView extends View {
             screen.copyPixelsFromBuffer(ByteBuffer.wrap(row));
         }
         haveFrame = true;
+        camDirty = true;
+        pollCamera();
         return true;
     }
 
@@ -468,7 +531,7 @@ final class PhoneView extends View {
             c.drawRoundRect(new RectF(s.left - 8, s.top - 8, s.right + 8, s.bottom + 8), 10, 10, p);
         }
         if (screen != null && backlight > 0) {
-            c.drawBitmap(screen, null, s, bmp);
+            c.drawBitmap(cam != null && camDrawn != -1 && mixed != null ? mixed : screen, null, s, bmp);
             if (backlight < 255) {
                 p.setColor(Color.argb(Math.min(200, 255 - backlight), 0, 0, 0));
                 c.drawRect(s, p);
