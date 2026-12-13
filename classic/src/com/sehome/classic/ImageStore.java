@@ -75,7 +75,9 @@ final class ImageStore {
             h.setConnectTimeout(20000);
             h.setReadTimeout(60000);
             h.setRequestProperty("User-Agent", "EarlyAndroid/1.0");
-            int code = h.getResponseCode();
+            int code;
+            try { code = h.getResponseCode(); }
+            catch (java.net.UnknownHostException e) { throw new IOException("no internet connection, or " + new URL(url).getHost() + " cannot be reached"); }
             if (code >= 300 && code < 400 && h.getHeaderField("Location") != null) {
                 url = new URL(new URL(url), h.getHeaderField("Location")).toString();
                 h.disconnect();
@@ -83,7 +85,10 @@ final class ImageStore {
             }
             if (code != 200) {
                 h.disconnect();
-                throw new IOException("The server answered " + code + " for " + new URL(url).getHost());
+                String host = new URL(url).getHost();
+                throw new IOException(code == 404 || code == 403 || code == 410
+                        ? "this file is no longer on " + host + " (" + code + ")"
+                        : host + " answered " + code);
             }
             total[0] = h.getContentLength();
             return h.getInputStream();
@@ -149,17 +154,51 @@ final class ImageStore {
         }
         File userdata = m.get(USERDATA);
         if (userdata == null) userdata = any(found, USERDATA, dirs);
+        install(c, v, kernel, m.get(RAMDISK), m.get(SYSTEM), userdata);
+        String done = dir.isEmpty() ? "(top folder)" : dir;
 
+        // The same archive may hold other versions (the Android Classic package has m3 and 1.1):
+        // install those too, so they need no second download.
+        for (Versions.Version o : Versions.ALL) {
+            if (o == v || installed(c, o)) continue;
+            for (Versions.Source src : o.sources) {
+                String od = exact(found, src.dirs);
+                if (od == null || od.equals(dir)) continue;
+                Map<String, File> om = found.get(od);
+                File k = om.get(KERNEL);
+                if (k == null) break;
+                install(c, o, k, om.get(RAMDISK), om.get(SYSTEM), om.get(USERDATA));
+                done += "\nAlso installed Android " + o.name + " from " + od;
+                break;
+            }
+        }
+        delete(tmp);
+        return done;
+    }
+
+    private static void install(Context c, Versions.Version v, File kernel, File ramdisk, File system,
+                                File userdata) throws IOException {
         File dest = imagesDir(c, v);
         delete(dest);
         dest.mkdirs();
-        move(kernel, new File(dest, KERNEL));
-        move(m.get(RAMDISK), new File(dest, RAMDISK));
-        move(m.get(SYSTEM), new File(dest, SYSTEM));
-        if (userdata != null) move(userdata, new File(dest, USERDATA));
+        // A kernel can be shared by two versions' picks, so copy rather than move it.
+        copy(kernel, new File(dest, KERNEL));
+        move(ramdisk, new File(dest, RAMDISK));
+        move(system, new File(dest, SYSTEM));
+        if (userdata != null && userdata.isFile()) move(userdata, new File(dest, USERDATA));
         factoryReset(c, v);
-        delete(tmp);
-        return dir.isEmpty() ? "(top folder)" : dir;
+    }
+
+    /** The folder that matches one of {@code dirs} and holds a full image set, or null. */
+    private static String exact(Map<String, Map<String, File>> found, String[] dirs) {
+        if (dirs == null) return null;
+        for (String want : dirs)
+            for (String d : found.keySet()) {
+                Map<String, File> m = found.get(d);
+                if (m.containsKey(SYSTEM) && m.containsKey(RAMDISK) && m.containsKey(KERNEL)
+                        && (d.endsWith("/" + want) || d.equals(want))) return d;
+            }
+        return null;
     }
 
     private static boolean isWanted(String base) {

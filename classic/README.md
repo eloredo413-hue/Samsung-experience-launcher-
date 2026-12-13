@@ -15,7 +15,7 @@ Three ways to show it (main menu, Display):
 | Version | Date | Status |
 |---|---|---|
 | m3 (m3-rc20a) | Nov 2007 | tested |
-| m5 (m5-rc15) | Feb 2008 | not tested yet |
+| m5 (m5-rc15) | Feb 2008 | not tested yet; Google marks the m5 SDK as no longer available, so it may only work by import |
 | 1.0 | Sep 2008 | not tested yet |
 | 1.1 Petit Four | Feb 2009 | tested |
 | 1.5 Cupcake | Apr 2009 | not tested yet |
@@ -51,16 +51,23 @@ executable. The app runs it as a child process:
 
 `emulator/build.sh` downloads the emulator source and musl, applies the patch and rebuilds
 `libemu.so`. The binary is linked against musl 1.1.24 because Android's seccomp filter only allows
-the classic 32-bit system calls that bionic uses.
+the classic 32-bit system calls that bionic uses. musl is also adjusted so it never calls `link`,
+`rmdir`, `chmod`, `chown`, `symlink`, `mknod`, `pause` or `accept`: Android kills an app process
+for these and only allows their `*at` and `accept4` forms. The emulator locks its disk images
+with `link()` at startup, so without this it stopped right after launch on Android 10.
 
 ## Getting the system images
 
-The images belong to Google and aren't in this repository. In the app, tap a version and pick:
+The images belong to Google and aren't in this repository. In the app, tap a version and pick
+**Download**. It tries each source in turn and lists what went wrong with each one that failed:
 
-* **Download: Google SDK …** reads the original SDK zip from Google's archive
-  (`dl.google.com/android/archives/…`). Only the four image files are kept.
-* **Download: Android Classic package** (m3 and 1.1 only) reads the same Google images from the
-  [AndroidClassic](https://github.com/sys-rom/AndroidClassic) release.
+* for m3 and 1.1, first the [AndroidClassic](https://github.com/sys-rom/AndroidClassic) release,
+  which carries Google's original m3 and 1.1 images. One download installs both versions;
+* then the original SDK zips in Google's archive (`dl.google.com/android/archives/…`). Google's
+  [SDK archive page](https://developer.android.com/sdk/older_releases) marks the m3 rc22a/rc37a,
+  m5 and 0.9 SDKs as no longer available; 1.0, 1.1 and 1.5 are still listed.
+
+Only the four image files are kept.
 * **Import a zip with the images…**: any zip that contains `kernel-qemu`, `ramdisk.img`,
   `system.img` and (optionally) `userdata.img`, such as an old SDK zip you already have.
 

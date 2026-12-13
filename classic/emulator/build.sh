@@ -4,7 +4,9 @@
 #
 # It is linked against musl 1.1.24, which only makes the classic 32-bit system calls that
 # Android's seccomp filter has always allowed for apps (glibc 2.34+ would call clock_gettime64
-# and statx first). Needs: git, make, python3, gcc-arm-linux-gnueabihf.
+# and statx first). musl is adjusted further so it never makes the old calls that filter kills
+# a process for (link, rmdir, chmod, chown, symlink, mknod, pause, accept): it uses their
+# *at and accept4 forms instead, as Android's own libc does. Needs: git, make, python3, gcc-arm-linux-gnueabihf.
 #   sudo apt-get install gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -15,14 +17,23 @@ mkdir -p "$WORK"
 
 # 1. musl for armhf
 M="$WORK/musl"
-if [ ! -f "$M/lib/libc.a" ]; then
-  rm -rf "$WORK/musl-src"
+if [ ! -f "$M/.android-seccomp" ]; then
+  rm -rf "$WORK/musl-src" "$M"
   git clone -q --depth 1 -b "$MUSL_TAG" https://github.com/kraj/musl "$WORK/musl-src"
+  # Without these numbers musl falls back to linkat, unlinkat, fchmodat, fchownat, symlinkat,
+  # mknodat and ppoll, which Android allows.
+  sed -i -E '/^#define __NR_(link|rmdir|chmod|lchown|lchown32|chown|chown32|symlink|mknod|pause)\s/d' \
+    "$WORK/musl-src/arch/arm/bits/syscall.h.in"
+  sed -i -E '/^#define SYS_l?chown SYS_l?chown32$/d' "$WORK/musl-src/src/internal/syscall.h"
+  sed -i 's/return socketcall_cp(accept, fd, addr, len, 0, 0, 0);/return socketcall_cp(accept4, fd, addr, len, 0, 0, 0);/' \
+    "$WORK/musl-src/src/network/accept.c"
+  grep -q accept4 "$WORK/musl-src/src/network/accept.c"
   (cd "$WORK/musl-src" && ./configure --target=arm-linux-gnueabihf CROSS_COMPILE=arm-linux-gnueabihf- \
       --prefix="$M" --disable-shared CFLAGS="-O2 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard" >/dev/null \
     && make -j"$(nproc)" >/dev/null && make install >/dev/null)
   # Linux UAPI headers for the few <linux/...> includes
   cp -r /usr/arm-linux-gnueabihf/include/{linux,asm,asm-generic,mtd} "$M/include/"
+  touch "$M/.android-seccomp"
 fi
 
 # 2. emulator source + this project's patch

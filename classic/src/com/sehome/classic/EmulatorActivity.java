@@ -95,7 +95,7 @@ public class EmulatorActivity extends Activity implements Choreographer.FrameCal
         exitShown = true;
         stopService(new Intent(this, EmuService.class));
         long ran = (System.currentTimeMillis() - session.started) / 1000;
-        if (session.exitCode() == 0 || ran > 30) {
+        if (ran > 30) {
             Toast.makeText(this, session.version.name + " is off", Toast.LENGTH_SHORT).show();
             finish();
             return;

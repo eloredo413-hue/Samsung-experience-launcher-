@@ -195,9 +195,9 @@ public class MainActivity extends Activity {
             items.add("Start");
             acts.add(new Runnable() { @Override public void run() { start(v); } });
         }
-        for (final Versions.Source src : v.sources) {
-            items.add("Download: " + src.label);
-            acts.add(new Runnable() { @Override public void run() { download(v, src); } });
+        if (v.sources.length > 0) {
+            items.add(ok ? "Download again" : "Download");
+            acts.add(new Runnable() { @Override public void run() { download(v); } });
         }
         items.add("Import a zip with the images…");
         acts.add(new Runnable() { @Override public void run() { pickZip(v); } });
@@ -252,7 +252,9 @@ public class MainActivity extends Activity {
         try {
             EmuSession.start(this, v, prefs.getInt("sd", 256));
             Intent svc = new Intent(this, EmuService.class);
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
+            // A plain start, not startForegroundService(): the app is on screen, so this is allowed, and
+            // Android cannot kill the app if the emulator stops before the service gets going.
+            startService(svc);
             startActivity(new Intent(this, EmulatorActivity.class));
         } catch (Exception e) {
             new AlertDialog.Builder(this).setTitle("Could not start").setMessage(String.valueOf(e)).setPositiveButton("OK", null).show();
@@ -261,14 +263,30 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- getting images
 
-    private void download(final Versions.Version v, final Versions.Source src) {
-        run(v, "Downloading " + src.label, new Job() {
-            @Override public String go(ImageStore.Progress p) throws Exception {
-                long[] total = {-1};
-                InputStream in = ImageStore.open(src.url, total);
-                try {
-                    return ImageStore.installFromZip(MainActivity.this, v, in, total[0], src.dirs, p);
-                } finally { in.close(); }
+    /** Tries each source in turn until one works, and says what went wrong with each that did not. */
+    private void download(final Versions.Version v) {
+        run(v, "Downloading Android " + v.name, new Job() {
+            @Override public String go(final ImageStore.Progress p) throws Exception {
+                StringBuilder errors = new StringBuilder();
+                for (final Versions.Source src : v.sources) {
+                    if (p.cancelled()) throw new java.io.IOException("Cancelled");
+                    p.update("Connecting to " + src.label, 0, -1);
+                    try {
+                        long[] total = {-1};
+                        InputStream in = ImageStore.open(src.url, total);
+                        try {
+                            ImageStore.Progress named = new ImageStore.Progress() {
+                                @Override public void update(String what, long done, long t) { p.update(src.label + "\n" + what, done, t); }
+                                @Override public boolean cancelled() { return p.cancelled(); }
+                            };
+                            return ImageStore.installFromZip(MainActivity.this, v, in, total[0], src.dirs, named);
+                        } finally { try { in.close(); } catch (Exception ignored) {} }
+                    } catch (Exception e) {
+                        if (p.cancelled()) throw e;
+                        errors.append("• ").append(src.label).append(": ").append(e.getMessage() != null ? e.getMessage() : e.toString()).append("\n");
+                    }
+                }
+                throw new java.io.IOException("No source worked.\n\n" + errors);
             }
         });
     }
