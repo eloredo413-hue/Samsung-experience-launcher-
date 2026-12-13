@@ -324,6 +324,14 @@ final class PhoneView extends View {
         int[] glyphs = {G_HOME, G_MENU, G_BACK, G_SEARCH, G_CALL, G_END};
         for (int i = 0; i < 6; i++)
             l.buttons.add(new Button(i * w + 2, y, (i + 1) * w - 2, y + h, keys[i], SHAPE_KEY, glyphs[i], null, 0xFF222326, Color.WHITE));
+        // Arrow keys and centre: m3 and m5 are driven by the d-pad (m3's app bar only moves with it).
+        y += h + 4;
+        int[] arrows = {K_LEFT, K_UP, K_CENTER, K_DOWN, K_RIGHT};
+        int[] arrowGlyphs = {G_LEFT, G_UP, G_NONE, G_DOWN, G_RIGHT};
+        float aw = 320f / 5;
+        for (int i = 0; i < 5; i++)
+            l.buttons.add(new Button(i * aw + 2, y, (i + 1) * aw - 2, y + h, arrows[i], SHAPE_KEY, arrowGlyphs[i], null,
+                    i == 2 ? 0xFF45464C : 0xFF222326, Color.WHITE));
         float bottom = y + h + 4;
         if (keyboardShown) {
             l.keyboardColor = 0xFF111214;
@@ -780,7 +788,26 @@ final class PhoneView extends View {
         session.touch(x, y, pressed);
     }
 
+    // The SDK skin's d-pad: one oval, x 111-269, y 595-687, with the select pill in the middle.
+    private static final float DPAD_CX = 190, DPAD_CY = 641, DPAD_RX = 79, DPAD_RY = 46;
+
+    /** On the SDK skin, the overlapping arrow images are resolved by where in the oval the touch is. */
+    private Button skinDpad(float x, float y) {
+        float dx = (x - DPAD_CX) / DPAD_RX, dy = (y - DPAD_CY) / DPAD_RY;
+        if (dx * dx + dy * dy > 1.1f) return null;
+        int key;
+        if (Math.abs(x - DPAD_CX) < 46 && Math.abs(y - DPAD_CY) < 15) key = K_CENTER;
+        else if (Math.abs(dx) > Math.abs(dy)) key = dx < 0 ? K_LEFT : K_RIGHT;
+        else key = dy < 0 ? K_UP : K_DOWN;
+        for (Button b : layout.buttons) if (b.key == key) return b;
+        return null;
+    }
+
     private Button hit(float x, float y) {
+        if (skin) {
+            Button d = skinDpad(x, y);
+            if (d != null) return d;
+        }
         Button best = null;
         for (Button b : layout.buttons) {
             if (b.key == 0 && b.shape != SHAPE_BALL) continue;
