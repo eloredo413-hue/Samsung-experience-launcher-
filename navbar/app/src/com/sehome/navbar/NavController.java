@@ -66,8 +66,12 @@ public final class NavController implements SharedPreferences.OnSharedPreference
     private Bitmap lockWallpaper;
     private boolean lockChecked;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
-    /** The SE Home app drawer's dim, measured from a screenshot (wallpaper at 46% under a dark navy). */
-    private static final int DRAWER_TINT = 0x8A10121A;
+    /**
+     * The SE Home app drawer's dim at the bottom of the screen, fitted to a screen
+     * recording of the drawer on a Galaxy S9 (the drawer darkens towards the bottom,
+     * so the bar needs more than the drawer's average dim to match what's above it).
+     */
+    private static final int DRAWER_TINT = 0xD908101E;
     private String homePackage;
     private Bitmap wallpaper; // scaled and cropped to the screen, for the home screen look
     private BroadcastReceiver receiver;
@@ -114,7 +118,31 @@ public final class NavController implements SharedPreferences.OnSharedPreference
         f.addAction(Intent.ACTION_USER_PRESENT);
         svc.registerReceiver(receiver, f);
         addBar();
+        // After a restart the home screen is already showing when the service starts,
+        // so no "window changed" event says so: look at what's on screen instead.
+        for (long ms : new long[]{300, 1200, 3000, 8000, 20000}) handler.postDelayed(startupCheck, ms);
     }
+
+    private int stripRetries;
+
+    private final Runnable startupCheck = new Runnable() {
+        @Override public void run() {
+            if (bar == null) return;
+            String h = findHomePackage();
+            if (h != null && !"android".equals(h)) homePackage = h;
+            String top = null;
+            try {
+                android.view.accessibility.AccessibilityNodeInfo root = svc.getRootInActiveWindow();
+                if (root != null && root.getPackageName() != null) top = root.getPackageName().toString();
+            } catch (Exception ignored) {
+            }
+            if (top != null && !"com.android.systemui".equals(top)) {
+                topPackage = top;
+                onHome = top.equals(homePackage);
+            }
+            updateHome();
+        }
+    };
 
     private String findHomePackage() {
         try {
@@ -282,13 +310,29 @@ public final class NavController implements SharedPreferences.OnSharedPreference
             bar.setHome(true, wallpaperStrip(true));
             bar.setTint(0, false);
         } else if (onHome) {
-            bar.setHome(true, wallpaperStrip(false));
+            Bitmap strip = wallpaperStrip(false);
+            bar.setHome(true, strip);
             bar.setTint(drawerOpen ? DRAWER_TINT : 0, true);
+            // Just after a restart the wallpaper may not be readable yet; try again shortly.
+            if (strip == null && stripRetries < 10) {
+                stripRetries++;
+                handler.removeCallbacks(retryStrip);
+                handler.postDelayed(retryStrip, 2000);
+            } else if (strip != null) {
+                stripRetries = 0;
+            }
         } else {
             bar.setHome(false, null);
             bar.setTint(0, false);
         }
     }
+
+    private final Runnable retryStrip = new Runnable() {
+        @Override public void run() {
+            wallpaper = null;
+            updateHome();
+        }
+    };
 
     private boolean isKeyguard() {
         try {
@@ -418,6 +462,7 @@ public final class NavController implements SharedPreferences.OnSharedPreference
             }
             if (isActivity(pkg, cls)) {
                 topPackage = pkg;
+                if (homePackage == null || "android".equals(homePackage)) homePackage = findHomePackage();
                 boolean home = pkg.equals(homePackage);
                 if (home != onHome || keyguard) {
                     onHome = home;

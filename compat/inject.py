@@ -61,6 +61,20 @@ INVOKE_RE = re.compile(
 TYPE_RE = re.compile(r"\[*(?:L[^;]+;|[ZBSCIJFD])")
 
 wrappers = {}  # key -> (name, owner, method, params, ret, static)
+# Wrappers for calls into Samsung's own framework, which also catch any
+# RuntimeException and LinkageError (a class or method that One UI 2.5 changed).
+SEM_KEYS = set()
+
+def samsung_framework(owner, method):
+    """A call into Samsung's system code (not the app's own classes): its
+    com.samsung.android / com.sec classes, or the sem* methods Samsung added to
+    Android's classes. Many changed between Android 8 and 10."""
+    if owner in SUPERS:
+        return False
+    if owner.startswith(("Lcom/samsung/android/", "Lcom/sec/android/", "Lcom/samsung/sep",
+                         "Lcom/sec/ims/", "Lcom/samsung/telephony", "Lcom/android/internal/")):
+        return True
+    return owner.startswith("Landroid/") and re.match(r"sem[A-Z]", method) is not None
 
 # Starting or binding another app's service can throw SecurityException on
 # Android 10 (Samsung protects many of its services). These are caught on any
@@ -159,11 +173,18 @@ def rewrite_file(path):
             continue
         indent, kind, rng, regs, owner, method, params, ret = m.groups()
         static = kind == "static"
+        sem = False
         if GENERIC and not static and (method, params) in CONTEXT_CALLS and is_context(owner):
             owner = CONTEXT
-        elif not matches(owner, method, static):
+        elif matches(owner, method, static):
+            pass
+        elif GENERIC and method != "<init>" and samsung_framework(owner, method):
+            sem = True
+        else:
             continue
         name = wrapper_name(owner, method, params, ret, static)
+        if sem:
+            SEM_KEYS.add(name)
         wparams = params if static else owner + params
         lines[i] = (f"{indent}invoke-static{rng or ''} {{{regs}}}, "
                     f"{SAFE}->{name}({wparams}){ret}\n")
@@ -193,9 +214,11 @@ def gen_wrapper(name, owner, method, params, ret, static):
     else:
         out += ["    move-result v0", "    return v0"]
     out += ["    :try_end_0"]
-    for exc in ("Ljava/lang/SecurityException;",
-                "Ljava/lang/IllegalArgumentException;",
-                "Ljava/lang/NoSuchMethodError;"):
+    excs = ["Ljava/lang/SecurityException;", "Ljava/lang/IllegalArgumentException;",
+            "Ljava/lang/NoSuchMethodError;", "Ljava/lang/NoClassDefFoundError;"]
+    if name in SEM_KEYS:
+        excs = ["Ljava/lang/RuntimeException;", "Ljava/lang/LinkageError;"]
+    for exc in excs:
         out.append(f"    .catch {exc} {{:try_start_0 .. :try_end_0}} :blocked")
     out += ["    :blocked", "    move-exception v0",
             f"    invoke-static {{v0}}, {SAFE}->log(Ljava/lang/Throwable;)V"]

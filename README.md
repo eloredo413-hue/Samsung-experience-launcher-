@@ -51,6 +51,22 @@ The APK is no longer signed by Samsung and is installed as a user app, not as a 
 Optional: `adb shell pm grant com.sec.android.app.launches android.permission.WRITE_SECURE_SETTINGS`
 lets the settings that use it work, because it is a development permission that adb can grant.
 
+## Samsung Experience Home 9 (`sehome9/`)
+
+The Samsung Experience 9 launcher itself (SE Home 9.0.15.105, the Galaxy S8/S9
+Oreo version; it is on the Internet Archive) can be patched like the other apps,
+with a home screen laid out as on Samsung Experience 9: the weather widget, the
+Google search bar, Gallery, Calendar, Play Store and Camera, and a dock with
+Phone, Contacts, Messages and Internet that opens the patched `.se` apps.
+
+```bash
+OVERLAY=sehome9 ./patch-app.sh "Samsung Experience Home_9.0.15.105.apk" com.sec.android.app.launcher.se out/SamsungExperienceHome9.apk
+```
+
+It installs next to One UI Home and the SE Home 10 build. Choose it in Settings →
+Apps → Choose default apps → Home app. Android asks before the launcher may add
+the two widgets.
+
 ## Samsung Experience, all in one (`experience/`)
 
 `./build-app.sh experience SamsungExperience.apk` builds one app with the
@@ -63,8 +79,18 @@ Keyboard apps first; the app's home screen offers to.
 - The nav bar darkens with the panel's dim when the panel is pulled down.
 - Recents: cards stacked as on Samsung Experience 9, swipe sideways or tap X to
   close, CLOSE ALL, the split-screen button, and ⋮ for One UI's own Recents. Android
-  10 does not give other apps task screenshots or the system's recent list, so the
-  cards show app icons and the list is built from the apps the service sees open.
+  10 does not give other apps the system's recent list, so the list is built from
+  the apps the service sees open. Tapping a card starts the app while Recents is
+  still on screen (Android 10 blocks apps that have no window showing from opening
+  others); if the app still isn't in front, it is picked from One UI's own Recents.
+- **Pictures of apps in Recents** (optional, in the app): turns on screen capture
+  at a third of the screen size and keeps the last picture of each app, drawn on
+  its card below the header as Samsung Experience did. Android shows its
+  screen-sharing icon while this is on and asks again after each restart.
+- After a restart the nav bar looks at what's on screen, so it shows the wallpaper
+  on the home screen straight away, and tries again if the wallpaper isn't
+  readable yet. In the app drawer it uses a darker dim fitted to a recording of
+  the drawer, so it matches the bottom of the drawer.
 - Shutdown prompt: shown over One UI's power menu (hold the side key). Tap, then
   tap again to confirm; the app then presses One UI's own Power off / Restart
   button, because only the system can turn the phone off. English menus only.
@@ -134,6 +160,8 @@ Samsung's own apps are system apps on the S9, so an older version can't replace 
 - if the build fails because a layout uses a framework resource that is private in the stock SDK, rewrites it to the `@*android:` form and builds again.
 
 SE 9-era builds of Contacts/Phone, Clock, My Files, Email and Camera are on the Internet Archive's APK collection (items named like `com-samsung-android-contacts-3-8-20-13-...`).
+
+- wraps every call into Samsung's own system code (`com.samsung.android.*`, `com.sec.*`, `com.android.internal.*` and Samsung's `sem…` methods on Android classes) that isn't part of the app itself: a class or method that changed between Android 8 and 10 is skipped instead of crashing the app;
 
 Use `-` as the package name to keep it (for apps that aren't preinstalled, such as Samsung Music) and `--light` to add only the crash reporter and the service guards.
 

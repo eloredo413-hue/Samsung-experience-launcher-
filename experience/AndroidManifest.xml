@@ -2,8 +2,8 @@
 <!-- One app with the notification panel, the navigation bar and the keyboard. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.sehome.experience"
-    android:versionCode="2"
-    android:versionName="1.1">
+    android:versionCode="3"
+    android:versionName="1.2">
 
     <!-- targetSdk 28 keeps WifiManager.setWifiEnabled working on Android 10. -->
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28" />
@@ -34,6 +34,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name="com.sehome.experience.ProjectionActivity" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" />
         <activity android:name="com.sehome.panel.MainActivity" android:label="Notification panel" android:exported="false" />
         <activity android:name="com.sehome.navbar.MainActivity" android:label="Navigation bar" android:exported="false" />
         <activity android:name="com.sehome.keyboard.SettingsActivity" android:label="Keyboard" android:exported="true"

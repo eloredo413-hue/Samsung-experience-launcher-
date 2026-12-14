@@ -26,7 +26,12 @@ import java.util.List;
  */
 public class ExperienceService extends PanelService {
     static final String PREFS = "experience";
-    static final String KEY_RECENTS = "se_recents", KEY_POWER = "se_power_menu";
+    static final String KEY_RECENTS = "se_recents", KEY_POWER = "se_power_menu", KEY_THUMBS = "se_recents_pictures";
+    static ExperienceService instance;
+    private Thumbs thumbs;
+    /** The app in front (null on the home screen), and when its picture was last taken. */
+    private String current;
+    private long lastShot;
     private static final String SYSTEMUI = "com.android.systemui";
 
     /** The same dim Recents and the power menu draw, so the nav bar blends in. */
@@ -47,6 +52,8 @@ public class ExperienceService extends PanelService {
         super.onServiceConnected();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         recents = new RecentApps(this);
+        instance = this;
+        thumbs = new Thumbs(this);
         nav = new NavController(this);
         nav.setInterceptor(new NavController.Interceptor() {
             @Override public boolean onNavPress(int b) {
@@ -77,11 +84,60 @@ public class ExperienceService extends PanelService {
         CharSequence p = e.getPackageName();
         String pkg = p != null ? p.toString() : null;
         if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && recents != null) {
-            recents.opened(pkg);
+            if (recents.opened(pkg)) {
+                if (!pkg.equals(current)) {
+                    current = pkg;
+                    shotSoon(900);
+                }
+            } else if (recents.isHome(pkg)) {
+                current = null;
+            }
+        }
+        if (current != null && current.equals(pkg) && e.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                && System.currentTimeMillis() - lastShot > 2500) {
+            shotSoon(400);
         }
         if (SYSTEMUI.equals(pkg) || e.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             checkPowerMenu();
         }
+    }
+
+    // ------------------------------------------------------------ app pictures
+
+    void startThumbs() {
+        if (thumbs != null) thumbs.start();
+    }
+
+    boolean thumbsRunning() {
+        return thumbs != null && thumbs.running();
+    }
+
+    void stopThumbs() {
+        if (thumbs != null) {
+            thumbs.stop();
+            thumbs.clear();
+        }
+    }
+
+    private final Runnable shot = new Runnable() {
+        @Override public void run() {
+            if (thumbs == null || current == null || recentsView != null || powerView != null) return;
+            lastShot = System.currentTimeMillis();
+            thumbs.capture(current);
+        }
+    };
+
+    private void shotSoon(long ms) {
+        if (thumbs == null || !thumbs.running()) return;
+        h.removeCallbacks(shot);
+        h.postDelayed(shot, ms);
+    }
+
+    @Override
+    public boolean onUnbind(Intent i) {
+        if (thumbs != null) thumbs.stop();
+        if (instance == this) instance = null;
+        return super.onUnbind(i);
     }
 
     @Override
@@ -142,37 +198,50 @@ public class ExperienceService extends PanelService {
 
     private void showRecents() {
         if (recentsView != null || wm == null) return;
+        // A last picture of the app being left, before Recents covers it.
+        h.removeCallbacks(shot);
+        if (thumbs != null && current != null) thumbs.capture(current);
         Point s = new Point();
         wm.getDefaultDisplay().getRealSize(s);
         RecentsView v = new RecentsView(this, new RecentsView.Listener() {
             @Override public void open(final String pkg, final boolean split) {
-                closeRecents();
-                Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
-                if (i == null) return;
-                // Brings the app's existing task back rather than starting it again.
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                try {
-                    startActivity(i);
-                } catch (Exception ignored) {
+                // Start the app while Recents is still on screen: Android 10 only lets an
+                // app open another one while it has a window showing.
+                boolean started = launch(pkg);
+                h.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        closeRecents();
+                    }
+                }, started ? 120 : 0);
+                if (!started) {
+                    openFromSystemRecents(pkg);
                     return;
                 }
+                // If the app still isn't in front, ask One UI's own Recents to bring it back.
+                h.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (!pkg.equals(current)) openFromSystemRecents(pkg);
+                    }
+                }, 1100);
                 if (split) {
                     h.postDelayed(new Runnable() {
                         @Override public void run() {
                             performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN);
                         }
-                    }, 700);
+                    }, 900);
                 }
             }
 
             @Override public void closeApp(String pkg) {
                 recents.remove(pkg);
+                if (thumbs != null) thumbs.forget(pkg);
                 kill(pkg);
             }
 
             @Override public void closeAll(List<String> pkgs) {
                 for (String p : pkgs) kill(p);
                 recents.clear();
+                if (thumbs != null) thumbs.clear();
                 closeRecents();
                 performGlobalAction(GLOBAL_ACTION_HOME);
             }
@@ -186,6 +255,7 @@ public class ExperienceService extends PanelService {
                 closeRecents();
             }
         }, RecentsView.wallpaperFor(this, s.x, s.y));
+        v.setThumbs(thumbs);
         v.setApps(recents.get());
         try {
             wm.addView(v, fullScreen("ExperienceRecents"));
@@ -196,6 +266,62 @@ public class ExperienceService extends PanelService {
         recentsView = v;
         v.animateIn();
         if (nav != null) nav.setOverlayTint(RECENTS_TINT);
+    }
+
+    private boolean launch(String pkg) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) return false;
+        // Brings the app's existing task back rather than starting it again.
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        try {
+            startActivity(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Opens One UI's Recents and taps the app's card there; the system can always switch apps. */
+    private void openFromSystemRecents(final String pkg) {
+        final String label;
+        try {
+            label = String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)));
+        } catch (Exception e) {
+            return;
+        }
+        performGlobalAction(GLOBAL_ACTION_RECENTS);
+        h.postDelayed(new Runnable() {
+            int tries = 6;
+            @Override public void run() {
+                AccessibilityNodeInfo n = findAnywhere(label);
+                while (n != null && !n.isClickable()) n = n.getParent();
+                if (n != null) {
+                    n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                } else if (--tries > 0) {
+                    h.postDelayed(this, 250);
+                }
+            }
+        }, 450);
+    }
+
+    private AccessibilityNodeInfo findAnywhere(String label) {
+        List<AccessibilityWindowInfo> ws;
+        try {
+            ws = getWindows();
+        } catch (Exception e) {
+            return null;
+        }
+        for (AccessibilityWindowInfo w : ws) {
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root == null || getPackageName().contentEquals(String.valueOf(root.getPackageName()))) continue;
+            List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByText(label);
+            if (found == null) continue;
+            for (AccessibilityNodeInfo n : found) {
+                CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+                if (t != null && t.toString().trim().startsWith(label)) return n;
+            }
+        }
+        return null;
     }
 
     private void closeRecents() {

@@ -88,6 +88,12 @@ final class RecentsView extends View {
         setFocusableInTouchMode(true);
     }
 
+    private Thumbs thumbs;
+
+    void setThumbs(Thumbs t) {
+        thumbs = t;
+    }
+
     void setApps(List<String> pkgs) {
         cards.clear();
         PackageManager pm = getContext().getPackageManager();
@@ -345,10 +351,26 @@ final class RecentsView extends View {
         c.drawLine(xx - s, cy - s, xx + s, cy + s, stroke);
         c.drawLine(xx + s, cy - s, xx - s, cy + s, stroke);
 
-        // Body: the app's icon where the screenshot would be.
+        // Body: a picture of the app when there is one (screen capture on), else its icon.
         float bodyTop = r.top + hh;
         float bodyH = Math.min(r.bottom, getHeight()) - bodyTop;
-        if (k.icon != null && bodyH > 80 * dp) {
+        Bitmap pic = thumbs != null ? thumbs.get(k.pkg) : null;
+        if (pic != null && bodyH > 0) {
+            // The app below its status bar, scaled to the card's width, as Samsung showed it.
+            float scale = r.width() / pic.getWidth();
+            int statusPx = Math.round(24 * dp * pic.getWidth() / (float) getWidth());
+            int srcH = Math.min(pic.getHeight() - statusPx, Math.round((r.bottom - bodyTop) / scale));
+            if (srcH > 0) {
+                int save = c.save();
+                Path clip = new Path();
+                clip.addRoundRect(new RectF(r.left, bodyTop, r.right, r.bottom),
+                        new float[]{0, 0, 0, 0, rad, rad, rad, rad}, Path.Direction.CW);
+                c.clipPath(clip);
+                c.drawBitmap(pic, new android.graphics.Rect(0, statusPx, pic.getWidth(), statusPx + srcH),
+                        new RectF(r.left, bodyTop, r.right, bodyTop + srcH * scale), bmp);
+                c.restoreToCount(save);
+            }
+        } else if (k.icon != null && bodyH > 80 * dp) {
             float big = 56 * dp;
             float by = bodyTop + Math.min(bodyH, cardH() - hh) * 0.38f;
             int l = Math.round(r.centerX() - big / 2f);

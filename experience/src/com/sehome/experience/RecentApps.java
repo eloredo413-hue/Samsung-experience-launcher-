@@ -41,20 +41,26 @@ final class RecentApps {
         }
     }
 
-    /** Called for every app that comes to the front. */
-    void opened(String pkg) {
+    boolean isHome(String pkg) {
+        if (home == null) home = findHome();
+        return pkg != null && pkg.equals(home);
+    }
+
+    /** Called for every app that comes to the front; true when it's an app for Recents. */
+    boolean opened(String pkg) {
         if (pkg == null || pkg.equals(ctx.getPackageName()) || pkg.equals("com.android.systemui")
                 || pkg.equals("android")) {
-            return;
+            return false;
         }
         if (home == null) home = findHome();
-        if (pkg.equals(home)) return;
-        if (ctx.getPackageManager().getLaunchIntentForPackage(pkg) == null) return;
-        if (!list.isEmpty() && list.get(list.size() - 1).equals(pkg)) return;
+        if (pkg.equals(home)) return false;
+        if (ctx.getPackageManager().getLaunchIntentForPackage(pkg) == null) return false;
+        if (!list.isEmpty() && list.get(list.size() - 1).equals(pkg)) return true;
         list.remove(pkg);
         list.add(pkg);
         while (list.size() > MAX) list.remove(0);
         save();
+        return true;
     }
 
     void remove(String pkg) {

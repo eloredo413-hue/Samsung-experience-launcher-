@@ -74,6 +74,23 @@ public class HubActivity extends Activity {
                 new Intent(this, com.sehome.keyboard.SettingsActivity.class), false);
         toggle("Samsung Experience Recents", "The Recents button opens the Samsung Experience app viewer",
                 ExperienceService.KEY_RECENTS);
+        final boolean pics = ExperienceService.instance != null && ExperienceService.instance.thumbsRunning();
+        row("Pictures of apps in Recents" + (pics ? "  ·  On" : "  ·  Off"),
+                pics ? "Tap to turn off. After the phone restarts, turn it on again here (Android asks each time)."
+                        : "Shows each app on its card, like Samsung Experience. Uses screen capture, "
+                        + "so Android shows its screen-sharing icon while it's on.",
+                null, false);
+        list.getChildAt(list.getChildCount() - 1).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (pics) {
+                    ExperienceService.prefs(HubActivity.this).edit().putBoolean(ExperienceService.KEY_THUMBS, false).apply();
+                    if (ExperienceService.instance != null) ExperienceService.instance.stopThumbs();
+                    build();
+                } else {
+                    startActivity(new Intent(HubActivity.this, ProjectionActivity.class));
+                }
+            }
+        });
         toggle("Samsung Experience shutdown prompt", "Shown over One UI's power menu; presses its buttons for you",
                 ExperienceService.KEY_POWER);
     }

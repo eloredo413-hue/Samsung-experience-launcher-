@@ -123,8 +123,8 @@ final class KeyboardView extends View {
     protected void onMeasure(int wSpec, int hSpec) {
         int w = MeasureSpec.getSize(wSpec);
         // Samsung Experience 9: a toolbar (or word suggestions) above five rows of keys.
-        toolbarH = 42 * dp;
-        int h = Math.round(toolbarH + 5 * 49 * dp + 6 * dp);
+        toolbarH = 40 * dp;
+        int h = Math.round(toolbarH + 5 * 50 * dp + 6 * dp);
         setMeasuredDimension(w, h);
     }
 
@@ -308,7 +308,9 @@ final class KeyboardView extends View {
     private void drawKey(Canvas c, Layouts.Key k) {
         boolean fn = k.code < 0;
         boolean isPressed = k == pressed;
-        float padX = 3.2f * dp, padY = 3.4f * dp;
+        // Gaps measured from a Samsung Experience 9 screen recording: about 8 dp
+        // between keys and 10 dp between rows.
+        float padX = 4f * dp, padY = 4.9f * dp;
         RectF r = new RectF(k.x + padX, k.y + padY, k.x + k.w - padX, k.y + k.h - padY);
         float radius = 4.5f * dp;
         if (emojiMode && drawEmojiPanelKey(c, k, r, isPressed)) return;

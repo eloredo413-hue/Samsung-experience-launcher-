@@ -8,6 +8,9 @@
 # preinstalled on the phone, like Samsung Music). --light adds only the crash
 # reporter and the service start/bind guards, and leaves other calls alone.
 #
+# OVERLAY=<dir> copies that folder's files over the decoded app before it is
+# rebuilt (for example res/xml/default_workspace.xml for a home screen layout).
+#
 # See compat/clone.py for what gets renamed. The crash reporter's smali in
 # compat/smali-app is generated from compat/appcrash/*.java.
 set -euo pipefail
@@ -35,6 +38,10 @@ DEX="smali_classes$n"
 echo "[2/4] Rename package, add crash reporter and Android 10 compat wrappers"
 python3 -I "$HERE/compat/clone.py" "$D" "$NEWPKG" "$HERE/compat/smali-app" "$DEX"
 python3 -I "$HERE/compat/inject.py" "$D" --generic "$DEX" $LIGHT
+if [ -n "${OVERLAY:-}" ]; then
+  cp -r "$OVERLAY"/. "$D"/
+  echo "      overlay: $(find "$OVERLAY" -type f | wc -l) file(s) from $OVERLAY"
+fi
 
 echo "[3/4] Build"
 # Some apps point at framework resources that are private in the stock
