@@ -129,6 +129,11 @@ Samsung's own apps are system apps on the S9, so an older version can't replace 
 - routes Settings/ContentResolver/WallpaperManager calls through the same Android 10 safety wrappers as the Home app (`compat/inject.py --generic`);
 - catches SecurityException when the app starts or binds another app's service (Samsung protects many), on any Context subclass;
 - adds a crash reporter (`compat/appcrash/*.java`, compiled to `compat/smali-app`) that shows the crash trace with a Share button. Its process skips the app's own `Application.onCreate`, so apps that crash while starting can still report.
+- keeps that crash screen in front: the app's own calls to `Thread.setDefaultUncaughtExceptionHandler` (analytics and map libraries make many) go through `AppCrash.setDefault`, and the reporter is also installed from the app's Application class so its other processes are covered;
+- asks for the app's runtime permissions the first time it opens (built-in apps never ask, because the system grants them), and turns "make this the default SMS app" requests into Android 10's role request;
+- if the build fails because a layout uses a framework resource that is private in the stock SDK, rewrites it to the `@*android:` form and builds again.
+
+SE 9-era builds of Contacts/Phone, Clock, My Files, Email and Camera are on the Internet Archive's APK collection (items named like `com-samsung-android-contacts-3-8-20-13-...`).
 
 Use `-` as the package name to keep it (for apps that aren't preinstalled, such as Samsung Music) and `--light` to add only the crash reporter and the service guards.
 

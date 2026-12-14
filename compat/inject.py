@@ -436,7 +436,51 @@ def patch_default_sms():
     return n
 
 
+def patch_crash_handlers():
+    """Keep the crash screen: route the app's setDefaultUncaughtExceptionHandler
+    calls through AppCrash.setDefault, and install the crash reporter from the
+    Application class too, so processes other than the main one (where the
+    AppCrashInit provider doesn't run) are covered."""
+    n = 0
+    call = "Ljava/lang/Thread;->setDefaultUncaughtExceptionHandler(Ljava/lang/Thread$UncaughtExceptionHandler;)V"
+    for root, _, files in os.walk(D):
+        r = root.replace(os.sep, "/") + "/"
+        if "/smali" not in r or "/sehome/compat/" in r:
+            continue
+        for fn in files:
+            if not fn.endswith(".smali"):
+                continue
+            path = os.path.join(root, fn)
+            src = open(path, encoding="utf-8").read()
+            if call not in src:
+                continue
+            src, k = re.subn(r"invoke-static (\{[vp]\d+\}), " + re.escape(call),
+                             r"invoke-static \1, Lsehome/compat/AppCrash;->setDefault(Ljava/lang/Thread$UncaughtExceptionHandler;)V", src)
+            open(path, "w", encoding="utf-8").write(src)
+            n += k
+    app = None
+    man = open(os.path.join(D, "AndroidManifest.xml"), encoding="utf-8").read()
+    m = re.search(r"<application\b[^>]*?\sandroid:name=\"([^\"]+)\"", man, re.S)
+    hooked = False
+    if m:
+        app = m.group(1)
+        rel = app.replace(".", "/") + ".smali"
+        for root in sorted(os.listdir(D)):
+            path = os.path.join(D, root, rel)
+            if root.startswith("smali") and os.path.isfile(path):
+                src = open(path, encoding="utf-8").read()
+                mm = re.search(r"(\.method (?:public |protected )?onCreate\(\)V\s*\n\s*\.(?:locals|registers) \d+\s*\n)", src)
+                if mm and "sehome/compat/AppCrash;->install" not in src:
+                    src = src[:mm.end()] + "    invoke-static {p0}, Lsehome/compat/AppCrash;->install(Landroid/content/Context;)V\n" + src[mm.end():]
+                    open(path, "w", encoding="utf-8").write(src)
+                    hooked = True
+                break
+    return n, hooked
+
+
 if GENERIC:
+    h, hooked = patch_crash_handlers()
+    print(f"      compat: kept the crash screen over {h} other crash handlers" + ("; also installed from the Application class" if hooked else ""))
     print(f"      compat: relaxed {patch_kotlin_null_checks()} Kotlin null checks")
     print(f"      compat: default-SMS requests fixed at {patch_default_sms()} places")
     dest = os.path.join(D, GENERIC, "sehome/compat")

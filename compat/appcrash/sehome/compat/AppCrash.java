@@ -43,6 +43,17 @@ public final class AppCrash implements Thread.UncaughtExceptionHandler {
         try { AskPerms.install(app); } catch (Throwable ignored) { }
     }
 
+    /**
+     * Replaces the app's own calls to Thread.setDefaultUncaughtExceptionHandler.
+     * Many bundled libraries (analytics, maps, ad SDKs) install a handler of
+     * their own, which would hide the crash screen; once ours is installed it
+     * stays, and theirs is ignored.
+     */
+    public static void setDefault(Thread.UncaughtExceptionHandler h) {
+        if (Thread.getDefaultUncaughtExceptionHandler() instanceof AppCrash && !(h instanceof AppCrash)) return;
+        Thread.setDefaultUncaughtExceptionHandler(h);
+    }
+
     @Override
     public void uncaughtException(Thread t, Throwable e) {
         try {

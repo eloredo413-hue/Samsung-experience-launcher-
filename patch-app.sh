@@ -37,8 +37,23 @@ python3 -I "$HERE/compat/clone.py" "$D" "$NEWPKG" "$HERE/compat/smali-app" "$DEX
 python3 -I "$HERE/compat/inject.py" "$D" --generic "$DEX" $LIGHT
 
 echo "[3/4] Build"
-java -jar "$TOOLS/apktool.jar" b -q -o "$WORK/unsigned.apk" "$D" 2>&1 | grep -v "^Picked up" || true
-[ -f "$WORK/unsigned.apk" ] || { echo "build failed"; exit 1; }
+# Some apps point at framework resources that are private in the stock
+# android.jar ("resource android:string/X is private"). Rewrite those
+# references to the @*android: form, which aapt2 accepts, and build again.
+for try in 1 2 3 4 5; do
+  java -jar "$TOOLS/apktool.jar" b -o "$WORK/unsigned.apk" "$D" > "$WORK/build.log" 2>&1 || true
+  [ -f "$WORK/unsigned.apk" ] && break
+  grep -oE "resource android:[a-z]+/[A-Za-z0-9_.]+ is private" "$WORK/build.log" | sort -u > "$WORK/private.txt" || true
+  [ -s "$WORK/private.txt" ] || break
+  while read -r _ ref _; do
+    ref="${ref#android:}"
+    echo "      private framework resource: $ref"
+    grep -rlF "@android:$ref" "$D/res" | while read -r f; do
+      sed -i "s#@android:$ref\([^A-Za-z0-9_.]\)#@*android:$ref\1#g" "$f"
+    done
+  done < "$WORK/private.txt"
+done
+[ -f "$WORK/unsigned.apk" ] || { grep -E "error" "$WORK/build.log" | head -5; echo "build failed"; exit 1; }
 
 echo "[4/4] Sign"
 java -jar "$TOOLS/uber-apk-signer.jar" -a "$WORK/unsigned.apk" -o "$WORK/signed" 2>&1 | grep -v "^Picked up" >/dev/null
