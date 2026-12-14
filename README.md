@@ -57,7 +57,7 @@ The Samsung Experience 9 launcher itself (SE Home 9.0.15.105, the Galaxy S8/S9
 Oreo version; it is on the Internet Archive) can be patched like the other apps,
 with a home screen laid out as on Samsung Experience 9: the weather widget, the
 Google search bar, Gallery, Calendar, Play Store and Camera, and a dock with
-Phone, Contacts, Messages and Internet that opens the patched `.se` apps.
+Phone, Contacts, Messages and Internet that opens the patched `.se` apps (Samsung Internet 7.2 comes from the system image of a Samsung Experience 9.5 ROM port on the Internet Archive).
 
 ```bash
 OVERLAY=sehome9 ./patch-app.sh "Samsung Experience Home_9.0.15.105.apk" com.sec.android.app.launcher.se out/SamsungExperienceHome9.apk
