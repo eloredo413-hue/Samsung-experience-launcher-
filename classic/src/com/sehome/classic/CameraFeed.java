@@ -220,7 +220,10 @@ final class CameraFeed {
     }
 
     /** Holds (or releases) the last frame on screen, as the old phones did while saving a photo. */
-    void freeze(boolean f) { frozen = f; }
+    void freeze(boolean f) { frozen = f; if (!f) shotPending = false; }
+
+    /** A photo's shutter lag is running; the guest's preview coming back first cancels the freeze. */
+    private volatile boolean shotPending;
 
     /**
      * Takes a photo the period way: the shutter lag (with autofocus hunting on the phones that had
@@ -230,8 +233,12 @@ final class CameraFeed {
         final Handler h = handler;
         if (h == null) { done.saved(null, new IllegalStateException("the camera is not open")); return; }
         if (look.autofocus) hunt(look.shutterLagMs * 8 / 10);
+        shotPending = true;
         h.postDelayed(new Runnable() { @Override public void run() {
-            frozen = true;
+            // hold the picture while it is saved, unless the old Camera app is already previewing
+            // again (1.5 restarts its preview about a second after the shutter)
+            if (shotPending) frozen = true;
+            shotPending = false;
             new Thread("photo") { @Override public void run() {
                 try { done.saved(savePhoto(versionId), null); }
                 catch (Exception e) { done.saved(null, e); }

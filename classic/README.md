@@ -68,8 +68,9 @@ executable. The app runs it as a child process:
   shell port while it is open.
 
 m3 has neither a Camera nor a Music app, so these do nothing there (the music options are hidden).
-0.9 and 1.1 have both and were tested: an MP3 copied onto the card played through the shared
-sound buffer, and the camera preview, shutter and exit were all detected.
+0.9, 1.1 and 1.5 have both. 0.9 and 1.1 were tested: an MP3 copied onto the card played through the shared
+sound buffer, and the camera preview, shutter and exit were all detected. On 1.5 (which logs
+`startCameraMode` instead of `startPreview`) the camera preview, shutter and exit were detected too.
 
 `emulator/goldfish-r20.patch` holds every change made to the emulator source:
 

@@ -9,7 +9,7 @@ import java.net.Socket;
  * Follows the emulated phone's camera service through its root shell (the emulator's
  * -shell-serial port), so the app knows when the old Camera app shows its preview and when it
  * takes a picture. Every early version logs these from CameraService:
- * "startPreview()", "takePicture", "stopPreview()" and "disconnect".
+ * "startPreview()" (1.5: "startCameraMode"), "takePicture", "stopPreview()" and "disconnect".
  *
  * The shell port takes one connection at a time, so the Terminal pauses this while it is open.
  */
@@ -114,7 +114,8 @@ final class ShellWatch extends Thread {
             return;
         }
         if (!l.contains("CameraService")) return;
-        if (l.contains("startPreview")) {
+        // 1.0 and 1.1 log "startPreview()"; 1.5 logs only "startCameraMode(0)" (1 for video)
+        if (l.contains("startPreview") || l.contains("startCameraMode")) {
             previewOn = true;   // also after a picture: the preview is live again
             if (!replaying) fire(true);
         } else if (l.contains("takePicture")) {
