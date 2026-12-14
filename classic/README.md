@@ -68,7 +68,8 @@ executable. The app runs it as a child process:
   Android on the phone. The Terminal borrows the
   shell port while it is open.
 
-m3 has neither a Camera nor a Music app, so these do nothing there (the music options are hidden).
+m3 has neither a Camera nor a Music app. The music options appear only for versions whose system
+image contains Music.apk (checked once after install); others say there is no music player.
 0.9, 1.1 and 1.5 have both. 0.9 and 1.1 were tested: an MP3 copied onto the card played through the shared
 sound buffer, and the camera preview, shutter and exit were all detected. On 1.5 (which logs
 `startCameraMode` instead of `startPreview`) the camera preview, shutter and exit were detected too.

@@ -199,11 +199,20 @@ public class MainActivity extends Activity {
             items.add(ok ? "Download again" : "Download");
             acts.add(new Runnable() { @Override public void run() { download(v); } });
         }
-        if (ok && !v.id.equals("m3")) { // m3 has no Music app
+        if (ok && ImageStore.hasMusicApp(this, v)) {
             items.add("Add music (MP3)…");
             acts.add(new Runnable() { @Override public void run() { pickMusic(v); } });
             items.add("Music on the SD card…");
             acts.add(new Runnable() { @Override public void run() { musicList(v); } });
+        } else if (ok) {
+            items.add("Music: not in this version");
+            acts.add(new Runnable() { @Override public void run() {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("No music player in Android " + v.name)
+                        .setMessage("This build has no Music app, so it cannot play songs, even ones on its SD card. "
+                                + "Google added the Music app in the 0.9 beta (Aug 2008); 0.9, 1.0, 1.1 and 1.5 all have it.")
+                        .setPositiveButton("OK", null).show();
+            } });
         }
         items.add("Import a zip with the images…");
         acts.add(new Runnable() { @Override public void run() { pickZip(v); } });

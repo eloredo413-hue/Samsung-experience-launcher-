@@ -25,6 +25,44 @@ final class ImageStore {
 
     interface Progress { void update(String what, long done, long total); boolean cancelled(); }
 
+    /**
+     * Whether the installed system image has a music player (Music.apk; m3 and the other 2007-08
+     * prereleases before 0.9 have none). Scans system.img once and remembers the answer.
+     */
+    static boolean hasMusicApp(Context c, Versions.Version v) {
+        File sys = new File(imagesDir(c, v), SYSTEM), note = new File(imagesDir(c, v), "music-app.txt");
+        String key = sys.length() + ":" + sys.lastModified();
+        try {
+            if (note.isFile()) {
+                String[] t = readAll(new java.io.FileInputStream(note), 200).trim().split(" ");
+                if (t.length == 2 && t[0].equals(key)) return t[1].equals("yes");
+            }
+        } catch (IOException ignored) {}
+        boolean yes = contains(sys, "Music.apk".getBytes());
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(note)) {
+            o.write((key + " " + (yes ? "yes" : "no")).getBytes());
+        } catch (IOException ignored) {}
+        return yes;
+    }
+
+    private static boolean contains(File f, byte[] want) {
+        try (InputStream in = new java.io.BufferedInputStream(new java.io.FileInputStream(f), 1 << 16)) {
+            byte[] buf = new byte[1 << 20];
+            int keep = 0, n;
+            while ((n = in.read(buf, keep, buf.length - keep)) > 0) {
+                int end = keep + n;
+                outer:
+                for (int i = 0; i + want.length <= end; i++) {
+                    for (int j = 0; j < want.length; j++) if (buf[i + j] != want[j]) continue outer;
+                    return true;
+                }
+                keep = Math.min(want.length - 1, end);
+                System.arraycopy(buf, end - keep, buf, 0, keep);
+            }
+        } catch (IOException ignored) {}
+        return false;
+    }
+
     static File imagesDir(Context c, Versions.Version v) { return new File(c.getFilesDir(), "images/" + v.id); }
     static File dataDir(Context c, Versions.Version v) { return new File(c.getFilesDir(), "data/" + v.id); }
     static File userData(Context c, Versions.Version v) { return new File(dataDir(c, v), "userdata-qemu.img"); }
