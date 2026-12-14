@@ -40,6 +40,7 @@ public final class AppCrash implements Thread.UncaughtExceptionHandler {
         if (cur instanceof AppCrash) return;
         Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
         Thread.setDefaultUncaughtExceptionHandler(new AppCrash(app, cur));
+        try { AskPerms.install(app); } catch (Throwable ignored) { }
     }
 
     @Override

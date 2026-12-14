@@ -397,8 +397,48 @@ def patch_kotlin_null_checks():
     return n
 
 
+def patch_default_sms():
+    """Samsung apps ask to become the default SMS app by sending
+    Telephony.ACTION_CHANGE_DEFAULT to com.android.settings, which Android 10's
+    Settings no longer handles. Route those intents through DefaultSms.fix(),
+    which turns them into the Android 10 role request."""
+    n = 0
+    setpkg = re.compile(r'^(\s*)invoke-virtual \{(v\d+|p\d+), (v\d+|p\d+)\}, '
+                        r'Landroid/content/Intent;->setPackage\(Ljava/lang/String;\)Landroid/content/Intent;\s*$')
+    for root, _, files in os.walk(D):
+        if "/smali" not in root.replace(os.sep, "/") + "/":
+            continue
+        for fn in files:
+            if not fn.endswith(".smali"):
+                continue
+            path = os.path.join(root, fn)
+            src = open(path, encoding="utf-8").read()
+            if "android.provider.Telephony.ACTION_CHANGE_DEFAULT" not in src:
+                continue
+            lines = src.split("\n")
+            changed = False
+            for i, line in enumerate(lines):
+                m = setpkg.match(line)
+                if not m:
+                    continue
+                window = "\n".join(lines[max(0, i - 16):i])
+                if ("android.provider.Telephony.ACTION_CHANGE_DEFAULT" not in window
+                        or 'const-string %s, "com.android.settings"' % m.group(3) not in window):
+                    continue
+                nxt = next((l for l in lines[i + 1:] if l.strip()), "")
+                if nxt.strip().startswith("move-result"):
+                    continue
+                lines[i] = "%sinvoke-static {%s}, Lsehome/compat/DefaultSms;->fix(Landroid/content/Intent;)V" % (m.group(1), m.group(2))
+                changed = True
+                n += 1
+            if changed:
+                open(path, "w", encoding="utf-8").write("\n".join(lines))
+    return n
+
+
 if GENERIC:
     print(f"      compat: relaxed {patch_kotlin_null_checks()} Kotlin null checks")
+    print(f"      compat: default-SMS requests fixed at {patch_default_sms()} places")
     dest = os.path.join(D, GENERIC, "sehome/compat")
     os.makedirs(dest, exist_ok=True)
     with open(os.path.join(dest, "Safe.smali"), "w", encoding="utf-8") as f:

@@ -47,7 +47,7 @@
 
     if-eqz v0, :cond_9
 
-    .line 43
+    .line 44
     :cond_8
     :goto_8
     return-void
@@ -81,6 +81,17 @@
     invoke-direct {v1, p0, v0}, Lsehome/compat/AppCrash;-><init>(Landroid/content/Context;Ljava/lang/Thread$UncaughtExceptionHandler;)V
 
     invoke-static {v1}, Ljava/lang/Thread;->setDefaultUncaughtExceptionHandler(Ljava/lang/Thread$UncaughtExceptionHandler;)V
+
+    .line 43
+    :try_start_23
+    invoke-static {p0}, Lsehome/compat/AskPerms;->install(Landroid/content/Context;)V
+    :try_end_26
+    .catch Ljava/lang/Throwable; {:try_start_23 .. :try_end_26} :catch_27
+
+    goto :goto_8
+
+    :catch_27
+    move-exception v0
 
     goto :goto_8
 .end method
@@ -130,20 +141,20 @@
     .registers 9
 
     .prologue
-    .line 48
+    .line 49
     :try_start_0
     new-instance v1, Ljava/io/StringWriter;
 
     invoke-direct {v1}, Ljava/io/StringWriter;-><init>()V
 
-    .line 49
+    .line 50
     new-instance v0, Ljava/io/PrintWriter;
 
     invoke-direct {v0, v1}, Ljava/io/PrintWriter;-><init>(Ljava/io/Writer;)V
 
     invoke-virtual {p2, v0}, Ljava/lang/Throwable;->printStackTrace(Ljava/io/PrintWriter;)V
 
-    .line 50
+    .line 51
     iget-object v0, p0, Lsehome/compat/AppCrash;->ctx:Landroid/content/Context;
 
     invoke-virtual {v0}, Landroid/content/Context;->getApplicationInfo()Landroid/content/pm/ApplicationInfo;
@@ -164,12 +175,12 @@
 
     move-result-object v2
 
-    .line 51
+    .line 52
     const-string v0, "?"
     :try_end_23
     .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_23} :catch_f1
 
-    .line 53
+    .line 54
     :try_start_23
     iget-object v3, p0, Lsehome/compat/AppCrash;->ctx:Landroid/content/Context;
 
@@ -189,12 +200,12 @@
 
     move-result-object v3
 
-    .line 54
+    .line 55
     iget-object v0, v3, Landroid/content/pm/PackageInfo;->versionName:Ljava/lang/String;
     :try_end_36
     .catch Ljava/lang/Throwable; {:try_start_23 .. :try_end_36} :catch_fe
 
-    .line 57
+    .line 58
     :goto_36
     :try_start_36
     new-instance v3, Ljava/lang/StringBuilder;
@@ -285,7 +296,7 @@
 
     move-result-object v0
 
-    .line 59
+    .line 60
     invoke-virtual {p1}, Ljava/lang/Thread;->getName()Ljava/lang/String;
 
     move-result-object v2
@@ -308,14 +319,14 @@
 
     move-result-object v0
 
-    .line 60
+    .line 61
     const-string v1, "SEHomeCompat"
 
     invoke-static {v1, v0}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;)I
     :try_end_aa
     .catch Ljava/lang/Throwable; {:try_start_36 .. :try_end_aa} :catch_f1
 
-    .line 62
+    .line 63
     :try_start_aa
     iget-object v1, p0, Lsehome/compat/AppCrash;->ctx:Landroid/content/Context;
 
@@ -325,10 +336,10 @@
 
     move-result-object v1
 
-    .line 63
+    .line 64
     if-eqz v1, :cond_cb
 
-    .line 64
+    .line 65
     new-instance v2, Ljava/io/FileOutputStream;
 
     new-instance v3, Ljava/io/File;
@@ -339,7 +350,7 @@
 
     invoke-direct {v2, v3}, Ljava/io/FileOutputStream;-><init>(Ljava/io/File;)V
 
-    .line 65
+    .line 66
     const-string v1, "UTF-8"
 
     invoke-virtual {v0, v1}, Ljava/lang/String;->getBytes(Ljava/lang/String;)[B
@@ -348,12 +359,12 @@
 
     invoke-virtual {v2, v1}, Ljava/io/FileOutputStream;->write([B)V
 
-    .line 66
+    .line 67
     invoke-virtual {v2}, Ljava/io/FileOutputStream;->close()V
     :try_end_cb
     .catch Ljava/lang/Throwable; {:try_start_aa .. :try_end_cb} :catch_fc
 
-    .line 70
+    .line 71
     :cond_cb
     :goto_cb
     :try_start_cb
@@ -365,24 +376,24 @@
 
     invoke-direct {v1, v2, v3}, Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V
 
-    .line 71
+    .line 72
     const-string v2, "trace"
 
     invoke-virtual {v1, v2, v0}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
 
-    .line 72
+    .line 73
     const v0, 0x10008000
 
     invoke-virtual {v1, v0}, Landroid/content/Intent;->addFlags(I)Landroid/content/Intent;
 
-    .line 73
+    .line 74
     iget-object v0, p0, Lsehome/compat/AppCrash;->ctx:Landroid/content/Context;
 
     invoke-virtual {v0, v1}, Landroid/content/Context;->startActivity(Landroid/content/Intent;)V
     :try_end_e4
     .catch Ljava/lang/Throwable; {:try_start_cb .. :try_end_e4} :catch_f1
 
-    .line 80
+    .line 81
     :cond_e4
     invoke-static {}, Landroid/os/Process;->myPid()I
 
@@ -390,38 +401,38 @@
 
     invoke-static {v0}, Landroid/os/Process;->killProcess(I)V
 
-    .line 81
+    .line 82
     const/16 v0, 0xa
 
     invoke-static {v0}, Ljava/lang/System;->exit(I)V
 
-    .line 82
+    .line 83
     :goto_f0
     return-void
 
-    .line 74
+    .line 75
     :catch_f1
     move-exception v0
 
-    .line 75
+    .line 76
     iget-object v0, p0, Lsehome/compat/AppCrash;->previous:Ljava/lang/Thread$UncaughtExceptionHandler;
 
     if-eqz v0, :cond_e4
 
-    .line 76
+    .line 77
     iget-object v0, p0, Lsehome/compat/AppCrash;->previous:Ljava/lang/Thread$UncaughtExceptionHandler;
 
     invoke-interface {v0, p1, p2}, Ljava/lang/Thread$UncaughtExceptionHandler;->uncaughtException(Ljava/lang/Thread;Ljava/lang/Throwable;)V
 
     goto :goto_f0
 
-    .line 68
+    .line 69
     :catch_fc
     move-exception v1
 
     goto :goto_cb
 
-    .line 55
+    .line 56
     :catch_fe
     move-exception v3
 
