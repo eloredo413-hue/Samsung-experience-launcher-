@@ -279,7 +279,12 @@ public class MainActivity extends Activity {
                     p.update("Connecting to " + src.label, 0, -1);
                     try {
                         long[] total = {-1};
-                        InputStream in = ImageStore.open(src.url, total);
+                        String url = src.url;
+                        if (url.startsWith("wayback:")) {
+                            p.update("Looking for a saved copy at the Internet Archive", 0, -1);
+                            url = ImageStore.wayback(url.substring(8));
+                        }
+                        InputStream in = ImageStore.open(url, total);
                         try {
                             ImageStore.Progress named = new ImageStore.Progress() {
                                 @Override public void update(String what, long done, long t) { p.update(src.label + "\n" + what, done, t); }

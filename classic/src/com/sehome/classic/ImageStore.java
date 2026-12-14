@@ -69,7 +69,7 @@ final class ImageStore {
     }
 
     static InputStream open(String url, long[] total) throws IOException {
-        for (int hop = 0; hop < 8; hop++) {
+        for (int hop = 0; hop < 20; hop++) {
             HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
             h.setInstanceFollowRedirects(false);
             h.setConnectTimeout(20000);
@@ -96,6 +96,60 @@ final class ImageStore {
         throw new IOException("Too many redirects");
     }
 
+    /** Where Google's early SDKs were served from; the Internet Archive files captures by address. */
+    private static final String[] GOOGLE_HOSTS = {
+        "dl.google.com/android/", "dl-ssl.google.com/android/", "code.google.com/android/",
+        "dl.google.com/android/archives/",
+    };
+
+    /**
+     * Finds a saved copy of one of Google's SDK files in the Internet Archive. It asks the
+     * archive's capture index (CDX) which complete copies exist and returns the raw-file address of
+     * the largest one, or explains that there is none.
+     */
+    static String wayback(String file) throws IOException {
+        String best = null;
+        long bestLen = 0;
+        int seen = 0;
+        for (String host : GOOGLE_HOSTS) {
+            String q = "https://web.archive.org/cdx/search/cdx?output=json&fl=timestamp,original,length,statuscode"
+                    + "&filter=statuscode:200&url=" + java.net.URLEncoder.encode(host + file, "UTF-8");
+            String json;
+            try {
+                long[] t = {-1};
+                InputStream in = open(q, t);
+                try { json = readAll(in, 1 << 20); } finally { in.close(); }
+            } catch (IOException e) {
+                continue;
+            }
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("\\[\"(\\d{14})\",\"([^\"]+)\",\"(\\d+|-)\",\"200\"\\]").matcher(json);
+            while (m.find()) {
+                seen++;
+                long len = m.group(3).equals("-") ? 0 : Long.parseLong(m.group(3));
+                if (best == null || len > bestLen) {
+                    bestLen = len;
+                    best = "https://web.archive.org/web/" + m.group(1) + "id_/" + m.group(2);
+                }
+            }
+        }
+        if (best == null) throw new IOException("the Internet Archive has no saved copy of " + file);
+        // The index stores compressed sizes; a full SDK zip is tens of MB, so tiny captures are
+        // error pages that were saved with status 200.
+        if (bestLen > 0 && bestLen < 2000000)
+            throw new IOException("the Internet Archive only has " + seen + " small capture(s) of " + file
+                    + ", not the SDK itself");
+        return best;
+    }
+
+    static String readAll(InputStream in, int max) throws IOException {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0 && b.size() < max) b.write(buf, 0, n);
+        return b.toString("UTF-8");
+    }
+
     /**
      * Reads a zip and installs the images found in the folder that best matches {@code dirs}.
      * Returns a short description of what was installed.
@@ -107,8 +161,20 @@ final class ImageStore {
         tmp.mkdirs();
         // folder in the archive -> (image name -> extracted file)
         Map<String, Map<String, File>> found = new HashMap<String, Map<String, File>>();
-        CountingStream in = new CountingStream(raw);
+        java.io.PushbackInputStream head = new java.io.PushbackInputStream(raw, 64);
+        byte[] magic = new byte[64];
+        int got = 0, r0;
+        while (got < magic.length && (r0 = head.read(magic, got, magic.length - got)) > 0) got += r0;
+        if (got > 0) head.unread(magic, 0, got);
+        if (got < 4 || magic[0] != 'P' || magic[1] != 'K') {
+            String start = new String(magic, 0, Math.max(0, got), "ISO-8859-1").trim().toLowerCase(java.util.Locale.US);
+            throw new IOException(start.startsWith("<") || start.contains("html")
+                    ? "the server sent a web page, not the zip file"
+                    : "this is not a zip file");
+        }
+        CountingStream in = new CountingStream(head);
         ZipInputStream z = new ZipInputStream(in);
+        java.util.List<String> names = new java.util.ArrayList<String>();
         try {
             ZipEntry e;
             int n = 0;
@@ -116,6 +182,7 @@ final class ImageStore {
             while ((e = z.getNextEntry()) != null) {
                 if (p.cancelled()) throw new IOException("Cancelled");
                 String name = e.getName().replace('\\', '/');
+                if (names.size() < 400) names.add(name);
                 int slash = name.lastIndexOf('/');
                 String base = name.substring(slash + 1), dir = slash < 0 ? "" : name.substring(0, slash);
                 if (e.isDirectory() || !isWanted(base)) {
@@ -143,7 +210,17 @@ final class ImageStore {
         String dir = pick(found, dirs);
         if (dir == null) {
             delete(tmp);
-            throw new IOException("No Android system images (system.img and ramdisk.img) were found in this file.");
+            StringBuilder sample = new StringBuilder();
+            for (String n : names) {
+                if (!n.endsWith("/") && (n.endsWith(".img") || n.contains("kernel") || n.contains("images/"))) {
+                    if (sample.length() > 0) sample.append(", ");
+                    sample.append(n);
+                    if (sample.length() > 300) break;
+                }
+            }
+            throw new IOException("No Android system images (system.img and ramdisk.img) were found in this file"
+                    + (names.isEmpty() ? " (it was empty)." : sample.length() > 0 ? ". Image-like files in it: " + sample
+                    : ". It holds " + names.size() + (names.size() >= 400 ? "+" : "") + " files, the first being " + names.get(0) + "."));
         }
         Map<String, File> m = found.get(dir);
         File kernel = m.get(KERNEL);

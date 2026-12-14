@@ -50,13 +50,13 @@ final class CameraFeed {
 
     /** 2007 to early 2008: the SDKs' QCIF stand-in camera and the first prototype phones. */
     static final Look PROTOTYPE = new Look("2007 prototype camera: QCIF preview, VGA photos", 176, 10,
-            640, 480, 55, 0.70f, 0.85f, 18, 22, 0.55f, 0.0f, 0.95f, 1.00f, 1.10f);
+            640, 480, 55, 0.70f, 0.85f, 18, 12, 0.55f, 0.0f, 0.95f, 1.00f, 1.10f);
     /** Aug 2008 to early 2009: HTC Dream / T-Mobile G1, 3.2 MP, slow and warm. */
     static final Look DREAM = new Look("HTC Dream (G1): 3.2 MP, soft, warm", 240, 12,
-            2048, 1536, 70, 0.85f, 0.92f, 10, 11, 0.40f, 0.55f, 1.06f, 1.03f, 0.86f);
+            2048, 1536, 70, 0.85f, 0.92f, 10, 5, 0.40f, 0.55f, 1.06f, 1.03f, 0.86f);
     /** Spring 2009: HTC Magic, 3.2 MP autofocus, a little cleaner. */
     static final Look MAGIC = new Look("HTC Magic: 3.2 MP autofocus", 320, 15,
-            2048, 1536, 82, 0.92f, 0.97f, 6, 7, 0.30f, 0.35f, 1.03f, 1.01f, 0.93f);
+            2048, 1536, 82, 0.92f, 0.97f, 6, 3, 0.30f, 0.35f, 1.03f, 1.01f, 0.93f);
 
     static Look lookFor(Versions.Version v) {
         if (v.phone == Versions.PHONE_SDK) return PROTOTYPE;

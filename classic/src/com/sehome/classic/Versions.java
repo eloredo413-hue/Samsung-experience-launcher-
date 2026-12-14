@@ -37,8 +37,8 @@ final class Versions {
 
     /** Copies of the 0.9 beta SDK (Windows and Mac; the system images are the same in each). */
     private static final String SDK09 = "https://github.com/johnhasani11236-hash/Android-0.9-beta/releases/download/v0.9/";
-    /** Internet Archive copies of files Google removed, if it saved them (raw file at any date). */
-    private static final String WAYBACK = "https://web.archive.org/web/2008id_/http://dl.google.com/android/";
+    /** Internet Archive copies of files Google removed: looked up in its capture index (ImageStore.wayback). */
+    private static final String WAYBACK = "wayback:";
 
     static final Version[] ALL = {
         new Version("m3", "m3", "Milestone 3 beta", "Nov 2007", "Linux 2.6.23", PHONE_SDK, 96, true,
@@ -52,6 +52,8 @@ final class Versions {
                 new Source("Internet Archive: m5-rc15 (Windows)", WAYBACK + "android-sdk_m5-rc15_windows.zip", "tools/lib/images", "lib/images"),
                 new Source("Internet Archive: m5-rc15 (Mac)", WAYBACK + "android-sdk_m5-rc15_mac-x86.zip", "tools/lib/images", "lib/images"),
                 new Source("Internet Archive: m5-rc14 (Linux)", WAYBACK + "android-sdk_m5-rc14_linux-x86.zip", "tools/lib/images", "lib/images"),
+                new Source("Internet Archive: m5-rc14 (Windows)", WAYBACK + "android-sdk_m5-rc14_windows.zip", "tools/lib/images", "lib/images"),
+                new Source("Internet Archive: m5-rc14 (Mac)", WAYBACK + "android-sdk_m5-rc14_mac-x86.zip", "tools/lib/images", "lib/images"),
                 new Source("Google SDK m5-rc15", G + "android-sdk_m5-rc15_linux-x86.zip", "tools/lib/images", "lib/images")),
         new Version("0.9", "0.9", "Beta", "Aug 2008", "Linux 2.6.25", PHONE_DREAM, 96, true,
                 "The 0.9 beta SDK, a month before the first phone: the new home screen, sliding drawer and "

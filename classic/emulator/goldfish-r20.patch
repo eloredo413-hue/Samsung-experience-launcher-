@@ -757,7 +757,7 @@ index c71ef66..f8c2d75 100644
          /* Map the buffer so that we can use direct calls and branches.  */
          /* We have a +- 4GB range on the branches; leave some slop.  */
 diff --git a/hw/goldfish_events_device.c b/hw/goldfish_events_device.c
-index dad76ad..8697744 100644
+index dad76ad..9647ed7 100644
 --- a/hw/goldfish_events_device.c
 +++ b/hw/goldfish_events_device.c
 @@ -16,6 +16,7 @@
@@ -768,14 +768,19 @@ index dad76ad..8697744 100644
  #include "console.h"
  
  #define MAX_EVENTS 256*4
-@@ -127,6 +128,11 @@ static void enqueue_event(events_state *s, unsigned int type, unsigned int code,
+@@ -127,6 +128,16 @@ static void enqueue_event(events_state *s, unsigned int type, unsigned int code,
          return;
      }
  
 +    /* The 2007 (m3) kernel driver never reads the ABS page, so it would never be marked
 +     * live. Once the machine has run for a while its driver is surely ready: go live. */
-+    if (s->state != STATE_LIVE && qemu_get_clock_ms(vm_clock) > 20000)
++    if (s->state != STATE_LIVE && qemu_get_clock_ms(vm_clock) > 20000) {
 +        s->state = STATE_LIVE;
++        /* Events queued before (a tap during boot) wait for an interrupt that was never raised,
++         * and would hold up everything after them. Drop them: a stale tap would land somewhere
++         * the user no longer means. The event being queued now then raises the interrupt. */
++        s->first = s->last;
++    }
 +
      if(s->first == s->last) {
  	if (s->state == STATE_LIVE)
