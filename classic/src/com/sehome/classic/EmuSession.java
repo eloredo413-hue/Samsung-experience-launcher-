@@ -38,6 +38,7 @@ final class EmuSession {
         version = v; process = p; this.log = log; fbFile = fb; shellPort = port;
         input = p.getOutputStream();
         watch = new ShellWatch(port);
+        if (v.phone == Versions.PHONE_NEXUS) watch.homeAfterBoot();
         watch.start();
         audio = new AudioOut(sound);
         audio.start();
@@ -78,13 +79,22 @@ final class EmuSession {
         List<String> a = new ArrayList<String>();
         a.add(exe);
         a.add("-sysdir"); a.add(img.getPath());
-        a.add("-kernel"); a.add(new File(img, ImageStore.KERNEL).getPath());
+        File kernel = new File(img, ImageStore.KERNEL);
+        if (v.armv7) {
+            // The emulator gives an ARMv7 (Cortex-A8) CPU, which Android 4 needs, to a kernel
+            // whose file name ends in "-armv7".
+            File k7 = new File(img, ImageStore.KERNEL + "-armv7");
+            if (k7.length() != kernel.length()) ImageStore.copy(kernel, k7);
+            kernel = k7;
+        }
+        a.add("-kernel"); a.add(kernel.getPath());
         a.add("-ramdisk"); a.add(new File(img, ImageStore.RAMDISK).getPath());
         a.add("-system"); a.add(new File(img, ImageStore.SYSTEM).getPath());
         a.add("-data"); a.add(ImageStore.userData(c, v).getPath());
         a.add("-cache"); a.add(ImageStore.cache(c, v).getPath());
         if (sd.isFile()) { a.add("-sdcard"); a.add(sd.getPath()); }
         a.add("-memory"); a.add(String.valueOf(v.ramMb));
+        if (v.lcdW != 320 || v.lcdH != 480) { a.add("-skin"); a.add(v.lcdW + "x" + v.lcdH); }
         a.add("-no-window");
         a.add("-audio"); a.add("wav"); // with EMU_AUDIO: sound goes to a shared ring that AudioOut plays
         a.add("-no-snapshot");

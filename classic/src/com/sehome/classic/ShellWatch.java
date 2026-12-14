@@ -28,6 +28,10 @@ final class ShellWatch extends Thread {
 
     ShellWatch(int port) { super("shell-watch"); this.port = port; setDaemon(true); }
 
+    /** Press Home once Android has started (4.0 can stay on its boot screen until then). */
+    private volatile boolean homeAfterBoot;
+    void homeAfterBoot() { homeAfterBoot = true; }
+
     boolean previewOn() { return previewOn; }
 
     void quit() { stop = true; drop(); interrupt(); }
@@ -64,6 +68,11 @@ final class ShellWatch extends Thread {
                 // First the log so far, to learn whether the camera is open now (old shutter
                 // events are ignored), then only new lines.
                 replaying = true;
+                if (homeAfterBoot) {
+                    homeAfterBoot = false;
+                    out.write(("while [ \"$(getprop sys.boot_completed)\" != 1 ]; do sleep 3; done; sleep 4; "
+                            + "input keyevent 3\n").getBytes("US-ASCII"));
+                }
                 out.write(("logcat -d -v brief CameraService:D *:S; echo HIST_\"\"DONE; "
                         + "logcat -c; logcat -v brief CameraService:D *:S\n").getBytes("US-ASCII"));
                 out.flush();

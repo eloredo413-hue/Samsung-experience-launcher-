@@ -19,7 +19,10 @@ Three ways to show it (main menu, Display):
 | 0.9 beta | Aug 2008 | tested; images from a GitHub copy of the Windows SDK, MD5 matches Google's |
 | 1.0 | Sep 2008 | not tested yet |
 | 1.1 Petit Four | Feb 2009 | tested |
-| 1.5 Cupcake | Apr 2009 | not tested yet |
+| 1.5 Cupcake | Apr 2009 | boots here (x86 build of the same emulator); camera tested |
+| 3.0 Preview (Honeycomb beta) | Jan 2011 | boots here; 1280 x 800 tablet, landscape |
+| 3.0 Honeycomb | Feb 2011 | boots here; the first start shows "Launcher has stopped" once (tap Force close) |
+| 4.0 Ice Cream Sandwich (4.0.2) | Oct 2011 | boots here; ARMv7 CPU; Nexus S style keys. There was no public beta of Android 4 |
 
 "Tested" means it booted to the home screen and responded to touch, keys and the terminal in
 the same emulator code built for a PC. On a phone it hasn't been run yet; see Limits.
@@ -44,6 +47,13 @@ executable. The app runs it as a child process:
 * **Sound**: the emulator runs with `-audio wav` and `EMU_AUDIO`: its sound output goes into a
   ring buffer in a shared file (header `EAUD`, rate, channels, bits, size, bytes written), which
   `AudioOut` plays through the phone's speaker.
+* **2011 releases**: 3.0 Preview, 3.0 and 4.0 come from Google's SDK repository
+  (`dl.google.com/android/repository/`). They run with 512 MB and `-skin WxH`; 4.0's kernel is
+  given a name ending in `-armv7`, which makes the emulator use a Cortex-A8 CPU. 4.0 is shown as a
+  Nexus S style phone with Back, Home, Menu and Search keys (the emulator's hardware-key mode), and
+  `ShellWatch` presses Home once it has booted, because a first boot can stay on the boot
+  animation. They boot in about 35 s on a desktop CPU; on a phone expect several minutes. The
+  period camera and keyboard are not used for them.
 * **Camera**: `ShellWatch` follows the guest's `CameraService` log through the shell port, and
   `PhoneView` also looks for the stand-in camera's black-and-white pattern on screen. While
   the old Camera app shows its preview, the phone's back camera replaces the stand-in camera's

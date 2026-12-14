@@ -275,10 +275,11 @@ final class PhoneView extends View {
         super(c);
         session = s;
         frame = style != STYLE_ALONE;
-        skin = style == STYLE_SKIN && images != null && images.load("device.png") != null;
         phone = s.version.phone;
+        // the SDK skin is a 320 x 480 phone; the 2011 releases get drawn frames of their own size
+        skin = style == STYLE_SKIN && phone <= Versions.PHONE_MAGIC && images != null && images.load("device.png") != null;
         // 1.5 has an on-screen keyboard; the earlier releases need the phone's keyboard.
-        keyboardShown = skin ? phone != Versions.PHONE_MAGIC : phone == Versions.PHONE_SDK;
+        keyboardShown = phone <= Versions.PHONE_MAGIC && (skin ? phone != Versions.PHONE_MAGIC : phone == Versions.PHONE_SDK);
         layout = make();
         p.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         setKeepScreenOn(true);
@@ -289,9 +290,10 @@ final class PhoneView extends View {
 
     void setStatus(String s) { status = s; postInvalidate(); }
 
-    boolean hasKeyboard() { return skin || phone != Versions.PHONE_MAGIC || !frame; }
+    boolean hasKeyboard() { return phone <= Versions.PHONE_MAGIC && (skin || phone != Versions.PHONE_MAGIC || !frame); }
 
     private Layout make() {
+        if (phone >= Versions.PHONE_TABLET) return frame ? modern(phone, session.version) : modernAlone(phone, session.version);
         return skin ? buildSkin(keyboardShown) : frame ? build(phone, keyboardShown) : fullScreen();
     }
 
@@ -458,6 +460,57 @@ final class PhoneView extends View {
         return l;
     }
 
+    /**
+     * The 2011 devices, drawn: a Motorola Xoom style tablet (black glass, landscape, no keys: its
+     * buttons are on screen) and a Nexus S style phone (black glass, Back/Home/Menu/Search keys).
+     */
+    private static Layout modern(int phone, Versions.Version v) {
+        Layout l = new Layout();
+        l.bezel = 0xFF050506;
+        if (phone == Versions.PHONE_TABLET) {
+            float m = 64;
+            l.screen = new RectF(m + 20, m, m + 20 + v.lcdW, m + v.lcdH);
+            l.body = new RectF(0, 0, l.screen.right + m + 20, l.screen.bottom + m);
+            l.bodyRadius = 44;
+            float t = l.body.top;
+            l.buttons.add(new Button(120, t - 6, 176, t + 1, K_POWER, SHAPE_SIDE, G_NONE, null, SILVER, 0));
+            l.buttons.add(new Button(196, t - 6, 252, t + 1, K_VOLUP, SHAPE_SIDE, G_NONE, null, SILVER, 0));
+            l.buttons.add(new Button(256, t - 6, 312, t + 1, K_VOLDN, SHAPE_SIDE, G_NONE, null, SILVER, 0));
+        } else {
+            l.screen = new RectF(32, 112, 32 + v.lcdW, 112 + v.lcdH);
+            float y = l.screen.bottom + 22, w = v.lcdW / 4f;
+            int[] keys = {K_BACK, K_HOME, K_MENU, K_SEARCH};
+            int[] glyphs = {G_BACK, G_HOME, G_MENU, G_SEARCH};
+            for (int i = 0; i < 4; i++)
+                l.buttons.add(new Button(32 + i * w + 10, y, 32 + (i + 1) * w - 10, y + 52, keys[i], SHAPE_KEY, glyphs[i], null, 0, 0xFFB0B4BA));
+            l.body = new RectF(0, 0, v.lcdW + 64, y + 52 + 40);
+            l.bodyRadius = 58;
+            float left = l.body.left, right = l.body.right;
+            l.buttons.add(new Button(left - 7, 150, left + 1, 194, K_VOLUP, SHAPE_SIDE, G_NONE, null, SILVER, 0));
+            l.buttons.add(new Button(left - 7, 198, left + 1, 242, K_VOLDN, SHAPE_SIDE, G_NONE, null, SILVER, 0));
+            l.buttons.add(new Button(right - 1, 150, right + 7, 200, K_POWER, SHAPE_SIDE, G_NONE, null, SILVER, 0));
+        }
+        return l;
+    }
+
+    /** The 2011 devices alone: the screen, plus the Nexus S keys in a slim row. */
+    private static Layout modernAlone(int phone, Versions.Version v) {
+        Layout l = new Layout();
+        l.screen = new RectF(0, 0, v.lcdW, v.lcdH);
+        l.bezel = Color.BLACK;
+        float bottom = v.lcdH;
+        if (phone == Versions.PHONE_NEXUS) {
+            float y = v.lcdH + 6, h = 44, w = v.lcdW / 4f;
+            int[] keys = {K_BACK, K_HOME, K_MENU, K_SEARCH};
+            int[] glyphs = {G_BACK, G_HOME, G_MENU, G_SEARCH};
+            for (int i = 0; i < 4; i++)
+                l.buttons.add(new Button(i * w + 2, y, (i + 1) * w - 2, y + h, keys[i], SHAPE_KEY, glyphs[i], null, 0xFF222326, Color.WHITE));
+            bottom = y + h + 4;
+        }
+        l.body = new RectF(0, 0, v.lcdW, bottom);
+        return l;
+    }
+
     private static void dpad(Layout l, float cx, float cy, float r) {
         float a = r * 0.36f;
         l.buttons.add(new Button(cx - r, cy - r, cx + r, cy + r, 0, SHAPE_DPAD, G_NONE, null, 0xFF2B2C30, 0));
@@ -573,7 +626,7 @@ final class PhoneView extends View {
         haveFrame = true;
         camDirty = true;
         pollCamera();
-        checkTestPattern();
+        if (phone <= Versions.PHONE_MAGIC) checkTestPattern();   // the period camera is for the early phones
         return true;
     }
 
@@ -656,6 +709,7 @@ final class PhoneView extends View {
         int top, bottom;
         if (phone == Versions.PHONE_SDK) { top = RED; bottom = RED_DARK; }
         else if (phone == Versions.PHONE_DREAM) { top = 0xFF2C2D31; bottom = BLACK; }
+        else if (phone >= Versions.PHONE_TABLET) { top = 0xFF1E1F22; bottom = 0xFF08080A; }
         else { top = WHITE; bottom = 0xFFCFCFC9; }
         // shadow
         p.setShader(null);
@@ -692,6 +746,12 @@ final class PhoneView extends View {
         if (layout.keyboard != null) {
             p.setColor(layout.keyboardColor);
             c.drawRoundRect(layout.keyboard, 14, 14, p);
+        }
+        if (phone == Versions.PHONE_TABLET) {
+            // front camera above the screen's middle (held in landscape)
+            p.setColor(0xFF1C2230);
+            c.drawCircle(b.centerX(), layout.screen.top / 2, 7, p);
+            return;
         }
         // earpiece
         RectF ear = new RectF(b.centerX() - 34, layout.screen.top - 30, b.centerX() + 34, layout.screen.top - 22);

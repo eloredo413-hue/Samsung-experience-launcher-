@@ -37,6 +37,9 @@ public class EmulatorActivity extends Activity implements Choreographer.FrameCal
         if (session == null) { finish(); return; }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         int style = getSharedPreferences("prefs", MODE_PRIVATE).getInt("style", PhoneView.STYLE_SKIN);
+        // Honeycomb is a landscape tablet
+        if (session.version.phone == Versions.PHONE_TABLET)
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         if (PhoneView.images == null) {
             final android.content.res.AssetManager am = getAssets();
             final java.util.HashMap<String, Bitmap> cache = new java.util.HashMap<String, Bitmap>();
@@ -105,7 +108,7 @@ public class EmulatorActivity extends Activity implements Choreographer.FrameCal
     }
 
     private void cameraOn() {
-        if (!resumed) return;
+        if (!resumed || session.version.modern()) return;   // the period camera is for the early phones
         if (feed != null) { feed.freeze(false); return; }
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             if (!askedCamera) {

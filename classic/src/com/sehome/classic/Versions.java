@@ -6,6 +6,8 @@ final class Versions {
     static final int PHONE_SDK = 0;    // 2007 SDK emulator: candy bar with d-pad and keyboard
     static final int PHONE_DREAM = 1;  // 2008 slider: Call/Home/Menu/Back/End and a trackball
     static final int PHONE_MAGIC = 2;  // 2009 touch phone: Home/Menu/Back/Search, Call/End
+    static final int PHONE_TABLET = 3; // 2011 Honeycomb tablet: 1280 x 800, landscape, on-screen buttons
+    static final int PHONE_NEXUS = 4;  // late 2011 Android 4 phone, Nexus S style: 480 x 800, Back/Home/Menu/Search keys
 
     static final class Source {
         final String label, url;
@@ -18,6 +20,12 @@ final class Versions {
         final String id, name, codename, date, kernel, about;
         final int phone, ramMb;
         final boolean tested;
+        int lcdW = 320, lcdH = 480;     // screen size
+        boolean armv7;                  // needs an ARMv7 (Cortex-A8) CPU: Android 4
+        Version screen(int w, int h) { lcdW = w; lcdH = h; return this; }
+        Version armv7() { armv7 = true; return this; }
+        /** The 2011 releases: big screens, touch only, no period camera or keyboard. */
+        boolean modern() { return phone >= PHONE_TABLET; }
         final Source[] sources;
         Version(String id, String name, String codename, String date, String kernel, int phone,
                 int ramMb, boolean tested, String about, Source... sources) {
@@ -26,11 +34,14 @@ final class Versions {
             this.about = about; this.sources = sources;
         }
         String phoneName() {
-            return phone == PHONE_SDK ? "2007 SDK phone" : phone == PHONE_DREAM ? "Slider phone" : "Touch phone";
+            return phone == PHONE_SDK ? "2007 SDK phone" : phone == PHONE_DREAM ? "Slider phone"
+                    : phone == PHONE_TABLET ? "Tablet" : phone == PHONE_NEXUS ? "Nexus S style phone" : "Touch phone";
         }
     }
 
     private static final String G = "https://dl.google.com/android/archives/";
+    /** Google's SDK package repository (still serves the 2011 platform and system images). */
+    private static final String R = "https://dl.google.com/android/repository/";
     /** A community build that carries Google's m3 and 1.1 images (iOS app package, read as a zip). */
     private static final String CLASSIC_IPA =
             "https://github.com/sys-rom/AndroidClassic/releases/download/1.1/AndroidClassic.ipa";
@@ -81,6 +92,23 @@ final class Versions {
                         "platforms/android-1.5/images", "android-1.5/images"),
                 new Source("Google SDK 1.5_r2", G + "android-sdk-linux_x86-1.5_r2.zip",
                         "platforms/android-1.5/images", "android-1.5/images")),
+        new Version("3.0p", "3.0 Preview", "Honeycomb preview", "Jan 2011", "Linux 2.6.29", PHONE_TABLET, 512, true,
+                "The Honeycomb preview SDK, Google's beta of Android 3.0 for tablets, a month before the Motorola Xoom. "
+                        + "Big, slow to start: allow several minutes on a phone.",
+                new Source("Google SDK Honeycomb preview (100 MB)", R + "android-3.0_pre_r01-linux.zip", "android-3.0_pre_r01-linux/images"))
+                .screen(1280, 800),
+        new Version("3.0", "3.0", "Honeycomb", "Feb 2011", "Linux 2.6.29", PHONE_TABLET, 512, true,
+                "API 11, the tablet-only release: holographic look, system bar, action bar, recent apps. "
+                        + "Big, slow to start: allow several minutes on a phone. The first start may show "
+                        + "\"Launcher has stopped\"; tap Force close and it comes back.",
+                new Source("Google SDK 3.0_r02 (105 MB)", R + "android-3.0_r02-linux.zip", "android-3.0_r02-linux/images"))
+                .screen(1280, 800),
+        new Version("4.0", "4.0", "Ice Cream Sandwich", "Oct 2011", "Linux 2.6.29", PHONE_NEXUS, 512, true,
+                "API 14 (4.0.2, Nov 2011), the first Android 4; there was no public beta of it. Phones and "
+                        + "tablets in one release, Holo look. Shown as a Nexus S style phone with Back, Home, Menu "
+                        + "and Search keys (hold Home for recent apps). Big, slow to start: allow several minutes on a phone.",
+                new Source("Google system image 4.0.2 (182 MB)", R + "sysimg_armv7a-14_r02.zip", "armeabi-v7a"))
+                .screen(480, 800).armv7(),
     };
 
     static Version byId(String id) {
