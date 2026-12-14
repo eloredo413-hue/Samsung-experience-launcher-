@@ -46,10 +46,25 @@ executable. The app runs it as a child process:
   `AudioOut` plays through the phone's speaker.
 * **Camera**: `ShellWatch` follows the guest's `CameraService` log through the shell port. While
   the old Camera app shows its preview, the phone's back camera replaces the stand-in camera's
-  checkerboard (only those colours are replaced, so the app's own buttons stay on top). It is
-  styled like the camera of the time (`CameraFeed.Look`): a QCIF prototype look for m3/m5, the
-  HTC Dream's soft, warm 3.2 MP for 0.9 to 1.1, the HTC Magic for 1.5. Taking a picture saves a
-  photo in that size and quality to Pictures/Early Android on the phone. The Terminal borrows the
+  checkerboard (only those colours are replaced, so the app's own buttons stay on top; where the
+  app's translucent side menu lies over the stripes, the menu's colour and opacity are worked out
+  from neighbouring stripe pairs and the camera is blended in behind it). The picture goes through
+  a model of the phone the version ran on (`CameraFeed.Look`):
+
+  | Versions | Phone | Camera |
+  |---|---|---|
+  | m3, m5 | Google Sooner (HTC EXCA 300) | 1.3 MP fixed focus, 1280 x 1024 photos, 10 fps QVGA-class preview, cool and grainy, strong fall-off and fringes |
+  | 0.9 to 1.1 | HTC Dream / T-Mobile G1 | 3.2 MP autofocus, 2048 x 1536, warm and soft, about 1.5 s shutter lag |
+  | 1.5 | HTC Magic | 3.2 MP autofocus, 2048 x 1536, cleaner colour, about 1.2 s shutter lag |
+
+  The model covers: exposure that adapts slowly (a bright scene blows out for a moment), longer
+  exposures and a slower preview in dim light, then sensor gain and its noise (with a column
+  pattern in the shadows), and underexposure once the old sensor runs out; per-channel clipping
+  of highlights; colour fringes and soft corners from the lens; autofocus hunting when the camera
+  opens and when the shutter is pressed; a 16-bit preview; and photos rendered at the sensor's
+  detail, sharpened and compressed like the phones' own JPEGs. The light level comes from the
+  exposure time and ISO the phone's own camera reports. Photos are saved to Pictures/Early
+  Android on the phone. The Terminal borrows the
   shell port while it is open.
 
 m3 has neither a Camera nor a Music app, so these do nothing there (the music options are hidden).
@@ -89,8 +104,10 @@ The images belong to Google and aren't in this repository. In the app, tap a ver
 * for 0.9 beta, a [GitHub copy](https://github.com/johnhasani11236-hash/Android-0.9-beta) of the
   Windows and Mac SDKs (the Windows zip's MD5, `305031ad8335d1b6040bdd5a65349d6d`, is the one
   Google published);
-* for m5 (and 0.9 as a last resort), the Internet Archive's saved copy of the original Google
-  download, if it has one. No copy of the m5 SDK has been confirmed anywhere.
+* for m5, a search of the Internet Archive's uploaded items for a zip named like
+  `…m5-rc15…` or `…m5-rc14…`, then its saved web copies of the original Google download (also
+  tried for 0.9 as a last resort). No copy of the m5 SDK has been confirmed anywhere: the
+  Download message lists what each source answered.
 
 Prerelease builds that are lost and not offered: m3-rc22a and m3-rc37a (bug-fix updates of
 m3-rc20a), m5-rc14 (the m5 before rc15, tried as an m5 fallback).

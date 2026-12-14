@@ -39,6 +39,8 @@ final class Versions {
     private static final String SDK09 = "https://github.com/johnhasani11236-hash/Android-0.9-beta/releases/download/v0.9/";
     /** Internet Archive copies of files Google removed: looked up in its capture index (ImageStore.wayback). */
     private static final String WAYBACK = "wayback:";
+    /** Copies people uploaded to the Internet Archive: "search query|file-name pattern" (ImageStore.archiveItems). */
+    private static final String UPLOADS = "iasearch:";
 
     static final Version[] ALL = {
         new Version("m3", "m3", "Milestone 3 beta", "Nov 2007", "Linux 2.6.23", PHONE_SDK, 96, true,
@@ -48,6 +50,10 @@ final class Versions {
         new Version("m5", "m5", "Milestone 5 beta", "Feb 2008", "Linux 2.6.23", PHONE_SDK, 96, false,
                 "The m5-rc15 SDK build, with the reworked home screen and apps. Google has removed this SDK; "
                         + "Download tries copies the Internet Archive may have kept, or import the SDK zip if you have it.",
+                new Source("Internet Archive uploads: m5 SDK",
+                        UPLOADS + "(m5-rc15 OR m5-rc14 OR \"m5 rc15\" OR \"m5 rc14\" OR \"android sdk m5\" OR \"android m5\" "
+                                + "OR (android AND sdk AND (2008 OR milestone OR archive)))|m5[-_ ]?rc1[45]",
+                        "tools/lib/images", "lib/images"),
                 new Source("Internet Archive: m5-rc15 (Linux)", WAYBACK + "android-sdk_m5-rc15_linux-x86.zip", "tools/lib/images", "lib/images"),
                 new Source("Internet Archive: m5-rc15 (Windows)", WAYBACK + "android-sdk_m5-rc15_windows.zip", "tools/lib/images", "lib/images"),
                 new Source("Internet Archive: m5-rc15 (Mac)", WAYBACK + "android-sdk_m5-rc15_mac-x86.zip", "tools/lib/images", "lib/images"),

@@ -142,6 +142,63 @@ final class ImageStore {
         return best;
     }
 
+    /**
+     * Searches the Internet Archive's uploaded items (not its web captures) for files someone
+     * kept: {@code spec} is "search query|file-name pattern". Returns download addresses of the
+     * matching zips, largest first, or explains that there are none.
+     */
+    static java.util.List<String> archiveItems(String spec) throws IOException {
+        int bar = spec.lastIndexOf('|');
+        String query = spec.substring(0, bar);
+        java.util.regex.Pattern want = java.util.regex.Pattern.compile(spec.substring(bar + 1), java.util.regex.Pattern.CASE_INSENSITIVE);
+        String q = "https://archive.org/advancedsearch.php?fl%5B%5D=identifier&rows=40&output=json&q="
+                + java.net.URLEncoder.encode(query, "UTF-8");
+        String json = fetchText(q);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"identifier\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        while (m.find() && ids.size() < 40) ids.add(m.group(1));
+        if (ids.isEmpty()) throw new IOException("the Internet Archive has no uploaded item that matches");
+        final java.util.Map<String, Long> found = new java.util.HashMap<>();
+        java.util.regex.Pattern obj = java.util.regex.Pattern.compile("\\{[^{}]*\\}");
+        java.util.regex.Pattern nameP = java.util.regex.Pattern.compile("\"name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+        java.util.regex.Pattern sizeP = java.util.regex.Pattern.compile("\"size\"\\s*:\\s*\"?(\\d+)");
+        for (String id : ids) {
+            String files;
+            try { files = fetchText("https://archive.org/metadata/" + java.net.URLEncoder.encode(id, "UTF-8") + "/files"); }
+            catch (IOException e) { continue; }
+            java.util.regex.Matcher o = obj.matcher(files);
+            while (o.find()) {
+                String f = o.group();
+                java.util.regex.Matcher n = nameP.matcher(f), z = sizeP.matcher(f);
+                if (!n.find()) continue;
+                String name = n.group(1).replace("\\/", "/");
+                long size = z.find() ? Long.parseLong(z.group(1)) : 0;
+                if (!want.matcher(name).find() || !name.toLowerCase(java.util.Locale.US).endsWith(".zip")) continue;
+                if (size > 0 && size < 2000000) continue;
+                StringBuilder url = new StringBuilder("https://archive.org/download/").append(enc(id));
+                for (String part : name.split("/")) url.append('/').append(enc(part));
+                found.put(url.toString(), size);
+            }
+        }
+        if (found.isEmpty())
+            throw new IOException("none of the " + ids.size() + " matching Internet Archive item(s) holds the SDK zip");
+        java.util.List<String> urls = new java.util.ArrayList<>(found.keySet());
+        java.util.Collections.sort(urls, new java.util.Comparator<String>() {
+            @Override public int compare(String a, String b) { return Long.compare(found.get(b), found.get(a)); }
+        });
+        return urls;
+    }
+
+    private static String enc(String s) throws IOException {
+        return java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20");
+    }
+
+    private static String fetchText(String url) throws IOException {
+        long[] t = {-1};
+        InputStream in = open(url, t);
+        try { return readAll(in, 4 << 20); } finally { in.close(); }
+    }
+
     static String readAll(InputStream in, int max) throws IOException {
         java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
         byte[] buf = new byte[8192];

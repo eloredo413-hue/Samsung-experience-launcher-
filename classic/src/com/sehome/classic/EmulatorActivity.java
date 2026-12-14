@@ -78,18 +78,16 @@ public class EmulatorActivity extends Activity implements Choreographer.FrameCal
     @Override public void onShutter() {
         final CameraFeed f = feed;
         if (f == null) return;
-        f.freeze(true);
-        new Thread("photo") {
-            @Override public void run() {
-                String msg;
-                try { msg = "Photo saved to Pictures/Early Android (" + CameraFeed.lookFor(session.version).name + ")"; f.savePhoto(session.version.id); }
-                catch (Exception e) { msg = "Could not save the photo: " + e.getMessage(); }
-                final String m = msg;
+        final String look = CameraFeed.lookFor(session.version).name;
+        f.takePicture(session.version.id, new CameraFeed.Done() {
+            @Override public void saved(String name, Exception e) {
+                final String m = e == null ? "Photo saved to Pictures/Early Android (" + look + ")"
+                        : "Could not save the photo: " + e.getMessage();
                 runOnUiThread(new Runnable() { @Override public void run() {
                     Toast.makeText(EmulatorActivity.this, m, Toast.LENGTH_LONG).show();
                 } });
             }
-        }.start();
+        });
     }
 
     private void cameraOn() {

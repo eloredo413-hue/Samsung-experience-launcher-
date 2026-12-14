@@ -131,12 +131,25 @@ final class PhoneView extends View {
         java.nio.ShortBuffer sb = java.nio.ShortBuffer.wrap(raw565);
         screen.copyPixelsToBuffer(sb);
         boolean[] k = key();
+        if (lastRaw == null || lastRaw.length != n) lastRaw = new short[n];
+        if (!java.util.Arrays.equals(raw565, lastRaw)) {
+            System.arraycopy(raw565, 0, lastRaw, 0, n);
+            findSeeThrough(w, h, k);
+        }
         int cw = camW, ch = camH;
         for (int y = 0; y < h; y++) {
             int cy = y * ch / h;
             for (int x = 0; x < w; x++) {
                 int i = y * w + x, v = raw565[i] & 0xFFFF;
                 if (k[v]) mixPix[i] = c[cy * cw + x * cw / w];
+                else if (seeOk[v]) {
+                    // a translucent menu over the test pattern: the menu's own colour plus the camera through it
+                    int t = seeT[v], cam1 = c[cy * cw + x * cw / w], b = seeBase[v];
+                    int r = ((b >> 16) & 255) + (((cam1 >> 16) & 255) * t >> 8);
+                    int g = ((b >> 8) & 255) + (((cam1 >> 8) & 255) * t >> 8);
+                    int bl = (b & 255) + ((cam1 & 255) * t >> 8);
+                    mixPix[i] = 0xFF000000 | (Math.min(255, r) << 16) | (Math.min(255, g) << 8) | Math.min(255, bl);
+                }
                 else mixPix[i] = 0xFF000000 | (((v >> 11) << 3) << 16) | ((((v >> 5) & 63) << 2) << 8) | ((v & 31) << 3);
             }
         }
@@ -144,6 +157,106 @@ final class PhoneView extends View {
         return true;
     }
     private boolean camDirty;
+    // colours (RGB565) of a translucent overlay over the test pattern: how much pattern shows
+    // through (0..256), the overlay's own colour, the colour over the other stripe, and evidence
+    private final int[] seeT = new int[65536], seeBase = new int[65536], seePartner = new int[65536], seeCount = new int[65536];
+    private final boolean[] seeOk = new boolean[65536];
+    private short[] lastRaw;
+
+    /**
+     * Finds the colours of a translucent overlay (the Camera app's side menu) over the test
+     * pattern. There a pixel is overlay + t x stripe colour, and the stripes are dark (16,16,16) or
+     * light (224,228,224), so across a stripe edge the colour changes by t x (208,212,208), which
+     * gives t and the overlay's colour. Only edges that slant like the pattern's stripes count, and
+     * both colours of a pair must agree, so opaque buttons, text and icons are left alone.
+     */
+    private void findSeeThrough(int w, int h, boolean[] k) {
+        java.util.Arrays.fill(seeCount, 0);
+        java.util.Arrays.fill(seeOk, false);
+        for (int y = 0; y < h; y += 2) {
+            for (int x = 0; x < w; x += 2) {
+                int v = raw565[y * w + x] & 0xFFFF;
+                if (k[v]) continue;
+                int other = pairRun(x, y, w, h, 1, 0, k);
+                if (other < 0) other = pairRun(x, y, w, h, 0, 1, k);
+                if (other < 0) continue;
+                int pr = (v >> 11) << 3, pg = ((v >> 5) & 63) << 2, pb = (v & 31) << 3;
+                int qr = (other >> 11) << 3, qg = ((other >> 5) & 63) << 2, qb = (other & 31) << 3;
+                int dg = qg - pg;
+                float t = Math.abs(dg) / 212f;
+                if (t < 0.10f || t > 0.93f) continue;
+                int sign = dg > 0 ? 1 : -1;
+                if (Math.abs((qr - pr) - sign * t * 208) > 18 || Math.abs((qb - pb) - sign * t * 208) > 18) continue;
+                // the darker of the pair lies over a dark stripe
+                int kr = dg > 0 ? 16 : 224, kg = dg > 0 ? 16 : 228, kb = dg > 0 ? 16 : 224;
+                int br = Math.max(0, Math.round(pr - t * kr)), bg = Math.max(0, Math.round(pg - t * kg)), bb = Math.max(0, Math.round(pb - t * kb));
+                seeCount[v]++;
+                seeT[v] = Math.round(t * 256);
+                seeBase[v] = (br << 16) | (bg << 8) | bb;
+                seePartner[v] = other;
+            }
+        }
+        for (int v = 0; v < 65536; v++) {
+            if (seeCount[v] < 5) continue;
+            int o = seePartner[v];
+            if (seeCount[o] < 5 || Math.abs(seeT[o] - seeT[v]) > 13) continue;
+            int a = seeBase[v], b = seeBase[o];
+            if (Math.abs(((a >> 16) & 255) - ((b >> 16) & 255)) > 12 || Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) > 12
+                    || Math.abs((a & 255) - (b & 255)) > 12) continue;
+            seeOk[v] = true;
+        }
+    }
+
+    private static int near(int a, int b) {
+        int dr = Math.abs((a >> 11) - (b >> 11)) * 8, dg = Math.abs(((a >> 5) & 63) - ((b >> 5) & 63)) * 4, db = Math.abs((a & 31) - (b & 31)) * 8;
+        return Math.max(dr, Math.max(dg, db));
+    }
+
+    /**
+     * Looks along a line (both ways) from (x, y): past pixels of its own colour, across an edge
+     * that slants like the test pattern's stripes, through a run of one other colour (3 to 40
+     * pixels), and back to its own colour. Returns that other colour (RGB565) or -1.
+     */
+    private int pairRun(int x, int y, int w, int h, int dx, int dy, boolean[] k) {
+        int p = raw565[y * w + x] & 0xFFFF;
+        for (int dir = -1; dir <= 1; dir += 2) {
+            int cand = -1, run = 0, edge = 0;
+            for (int s = 1; s <= 64; s++) {
+                int xx = x + dir * dx * s, yy = y + dir * dy * s;
+                if (xx < 0 || yy < 0 || xx >= w || yy >= h) break;
+                int q = raw565[yy * w + xx] & 0xFFFF;
+                if (k[q]) break;
+                if (cand < 0) {
+                    if (near(q, p) <= 12) continue;
+                    if (!slants(xx - dir * dx, yy - dir * dy, xx, yy, w, h, dx, p, q)) break;
+                    cand = q; run = 1;
+                } else if (near(q, cand) <= 12) {
+                    if (++run > 40) break;
+                } else if (near(q, p) <= 12) {
+                    if (run >= 3) return cand;
+                    break;
+                } else if (run >= 3 || ++edge > 2) {
+                    break;
+                } else {
+                    cand = q; run = 1;          // a blended edge pixel; the run starts here
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** False if the edge between a (colour p) and b (colour q) is straight across the scan: 6 pixels on either side it is the same edge. */
+    private boolean slants(int ax, int ay, int bx, int by, int w, int h, int dx, int p, int q) {
+        int checked = 0;
+        for (int o = -6; o <= 6; o += 12) {
+            int ox = dx != 0 ? 0 : o, oy = dx != 0 ? o : 0;
+            int x1 = ax + ox, y1 = ay + oy, x2 = bx + ox, y2 = by + oy;
+            if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0 || x1 >= w || x2 >= w || y1 >= h || y2 >= h) continue;
+            checked++;
+            if (near(raw565[y1 * w + x1] & 0xFFFF, p) <= 12 && near(raw565[y2 * w + x2] & 0xFFFF, q) <= 12) return false;
+        }
+        return checked > 0;
+    }
 
     private final Matrix toView = new Matrix(), toPhone = new Matrix();
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

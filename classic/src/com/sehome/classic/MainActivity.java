@@ -278,20 +278,33 @@ public class MainActivity extends Activity {
                     if (p.cancelled()) throw new java.io.IOException("Cancelled");
                     p.update("Connecting to " + src.label, 0, -1);
                     try {
-                        long[] total = {-1};
-                        String url = src.url;
-                        if (url.startsWith("wayback:")) {
+                        java.util.List<String> urls = new java.util.ArrayList<>();
+                        if (src.url.startsWith("wayback:")) {
                             p.update("Looking for a saved copy at the Internet Archive", 0, -1);
-                            url = ImageStore.wayback(url.substring(8));
+                            urls.add(ImageStore.wayback(src.url.substring(8)));
+                        } else if (src.url.startsWith("iasearch:")) {
+                            p.update("Searching the Internet Archive's uploads", 0, -1);
+                            urls.addAll(ImageStore.archiveItems(src.url.substring(9)));
+                        } else urls.add(src.url);
+                        Exception last = null;
+                        for (int n = 0; n < urls.size() && n < 4; n++) {
+                            if (p.cancelled()) throw new java.io.IOException("Cancelled");
+                            long[] total = {-1};
+                            try {
+                                InputStream in = ImageStore.open(urls.get(n), total);
+                                try {
+                                    ImageStore.Progress named = new ImageStore.Progress() {
+                                        @Override public void update(String what, long done, long t) { p.update(src.label + "\n" + what, done, t); }
+                                        @Override public boolean cancelled() { return p.cancelled(); }
+                                    };
+                                    return ImageStore.installFromZip(MainActivity.this, v, in, total[0], src.dirs, named);
+                                } finally { try { in.close(); } catch (Exception ignored) {} }
+                            } catch (Exception e) {
+                                if (p.cancelled()) throw e;
+                                last = e;
+                            }
                         }
-                        InputStream in = ImageStore.open(url, total);
-                        try {
-                            ImageStore.Progress named = new ImageStore.Progress() {
-                                @Override public void update(String what, long done, long t) { p.update(src.label + "\n" + what, done, t); }
-                                @Override public boolean cancelled() { return p.cancelled(); }
-                            };
-                            return ImageStore.installFromZip(MainActivity.this, v, in, total[0], src.dirs, named);
-                        } finally { try { in.close(); } catch (Exception ignored) {} }
+                        throw last;
                     } catch (Exception e) {
                         if (p.cancelled()) throw e;
                         errors.append("• ").append(src.label).append(": ").append(e.getMessage() != null ? e.getMessage() : e.toString()).append("\n");
