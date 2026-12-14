@@ -71,8 +71,22 @@ public class EmulatorActivity extends Activity implements Choreographer.FrameCal
     /** The old Camera app started or stopped its preview (or came back from a photo). */
     @Override public void onPreview(final boolean on) {
         runOnUiThread(new Runnable() { @Override public void run() {
-            if (on) cameraOn(); else cameraOff();
+            logPreview = on;
+            if (on) cameraOn(); else if (!patternPreview) cameraOff();
         } });
+    }
+
+    /** The stand-in camera's pattern is on screen: the camera is in use even if the log said nothing. */
+    @Override public void onTestPattern(boolean visible) {
+        patternPreview = visible;
+        if (visible) cameraOn(); else if (!logPreview) cameraOff();
+    }
+
+    // what says the old Camera app is previewing: its log (ShellWatch) and its pattern on screen
+    private boolean logPreview, patternPreview;
+
+    private boolean wantCamera() {
+        return patternPreview || (session != null && session.watch.previewOn());
     }
 
     @Override public void onShutter() {
@@ -120,7 +134,7 @@ public class EmulatorActivity extends Activity implements Choreographer.FrameCal
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         if (req == ASK_CAMERA && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
-                && session.watch.previewOn()) cameraOn();
+                && wantCamera()) cameraOn();
     }
 
     @Override
@@ -132,7 +146,7 @@ public class EmulatorActivity extends Activity implements Choreographer.FrameCal
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         Choreographer.getInstance().postFrameCallback(this);
-        if (session != null && session.watch.previewOn()) cameraOn();
+        if (wantCamera()) cameraOn();
     }
 
     @Override

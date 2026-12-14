@@ -68,7 +68,11 @@ final class PhoneView extends View {
         Bitmap device, keyboardImg;  // Google SDK skin images
     }
 
-    interface Listener { void onMenu(); }
+    interface Listener {
+        void onMenu();
+        /** The old Camera app's stand-in test pattern appeared on (or left) the screen. */
+        void onTestPattern(boolean visible);
+    }
 
     private EmuSession session;
     private final Layout layout;
@@ -569,7 +573,57 @@ final class PhoneView extends View {
         haveFrame = true;
         camDirty = true;
         pollCamera();
+        checkTestPattern();
         return true;
+    }
+
+    // ---- seeing the stand-in camera on screen (works whatever the guest logs)
+    private static boolean[] DARK, LIGHT;
+    private long patternChecked;
+    private boolean patternShown;
+    private int patternMisses;
+    private short[] probe;
+
+    /**
+     * A few times a second: is the stand-in camera's black-and-white pattern on screen? It is
+     * (16,16,16) and (224..230) grey-white in many sharp edges; Android's own screens use pure
+     * black and white, so they do not look like it.
+     */
+    private void checkTestPattern() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - patternChecked < 300 || screen == null || screen.getConfig() != Bitmap.Config.RGB_565) return;
+        patternChecked = now;
+        if (DARK == null) {
+            boolean[] d = new boolean[65536], l = new boolean[65536];
+            for (int v = 0; v < 65536; v++) {
+                int r = (v >> 11) << 3, g = ((v >> 5) & 63) << 2, b = (v & 31) << 3;
+                d[v] = Math.abs(r - 16) <= 14 && Math.abs(g - 16) <= 14 && Math.abs(b - 16) <= 14;
+                l[v] = Math.abs(r - 227) <= 11 && Math.abs(g - 229) <= 11 && Math.abs(b - 227) <= 11;
+            }
+            DARK = d; LIGHT = l;
+        }
+        int w = screen.getWidth(), h = screen.getHeight(), n = w * h;
+        if (probe == null || probe.length != n) probe = new short[n];
+        screen.copyPixelsToBuffer(java.nio.ShortBuffer.wrap(probe));
+        int dark = 0, light = 0, edges = 0;
+        for (int y = 0; y < h; y += 2) {
+            int prev = 0;    // 1 dark, 2 light
+            for (int x = 0; x < w; x++) {
+                int v = probe[y * w + x] & 0xFFFF;
+                int k = DARK[v] ? 1 : LIGHT[v] ? 2 : 0;
+                if (k == 1) dark++; else if (k == 2) light++;
+                if (k != 0 && prev != 0 && k != prev) edges++;
+                if (k != 0) prev = k;
+            }
+        }
+        int sampled = n / 2;
+        boolean seen = dark > sampled / 8 && light > sampled / 8 && edges > 300;
+        if (seen) patternMisses = 0;
+        else if (patternShown && ++patternMisses < 4) return;   // about a second before it counts as gone
+        if (seen != patternShown) {
+            patternShown = seen;
+            if (listener != null) listener.onTestPattern(seen);
+        }
     }
 
     int screenWidth() { return haveFrame ? info.width : 320; }

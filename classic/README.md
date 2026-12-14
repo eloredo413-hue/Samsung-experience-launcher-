@@ -44,7 +44,8 @@ executable. The app runs it as a child process:
 * **Sound**: the emulator runs with `-audio wav` and `EMU_AUDIO`: its sound output goes into a
   ring buffer in a shared file (header `EAUD`, rate, channels, bits, size, bytes written), which
   `AudioOut` plays through the phone's speaker.
-* **Camera**: `ShellWatch` follows the guest's `CameraService` log through the shell port. While
+* **Camera**: `ShellWatch` follows the guest's `CameraService` log through the shell port, and
+  `PhoneView` also looks for the stand-in camera's black-and-white pattern on screen. While
   the old Camera app shows its preview, the phone's back camera replaces the stand-in camera's
   checkerboard (only those colours are replaced, so the app's own buttons stay on top; where the
   app's translucent side menu lies over the stripes, the menu's colour and opacity are worked out
