@@ -1,0 +1,177 @@
+package com.sehome.classic;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ContentValues;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.view.Choreographer;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Toast;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+
+/** Shows the running Android in its phone. Leaving keeps it running; Power off stops it. */
+public class EmulatorActivity extends Activity implements Choreographer.FrameCallback, PhoneView.Listener {
+    private PhoneView view;
+    private EmuSession session;
+    private boolean resumed, exitShown;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        session = EmuSession.current;
+        if (session == null) { finish(); return; }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        int style = getSharedPreferences("prefs", MODE_PRIVATE).getInt("style", PhoneView.STYLE_SKIN);
+        if (PhoneView.images == null) {
+            final android.content.res.AssetManager am = getAssets();
+            final java.util.HashMap<String, Bitmap> cache = new java.util.HashMap<String, Bitmap>();
+            PhoneView.images = new PhoneView.Images() {
+                @Override public Bitmap load(String name) {
+                    if (cache.containsKey(name)) return cache.get(name);
+                    Bitmap b = null;
+                    try {
+                        java.io.InputStream in = am.open("skin/" + name);
+                        try { b = android.graphics.BitmapFactory.decodeStream(in); } finally { in.close(); }
+                    } catch (Exception ignored) {}
+                    cache.put(name, b);
+                    return b;
+                }
+            };
+        }
+        view = new PhoneView(this, session, style);
+        view.setListener(this);
+        setContentView(view);
+        setTitle(session.version.name);
+        EmuSession.onExit = new Runnable() {
+            @Override public void run() {
+                runOnUiThread(new Runnable() { @Override public void run() { onEmulatorExit(); } });
+            }
+        };
+        if (!session.running()) onEmulatorExit();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        resumed = false;
+        Choreographer.getInstance().removeFrameCallback(this);
+    }
+
+    @Override
+    public void doFrame(long t) {
+        if (!resumed || session == null) return;
+        if (view.pollFrame()) view.invalidate();
+        else if (session.running()) {
+            long s = (System.currentTimeMillis() - session.started) / 1000;
+            view.setStatus("Starting " + session.version.name + " … " + s + " s");
+        }
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    private void onEmulatorExit() {
+        if (exitShown || isFinishing()) return;
+        exitShown = true;
+        stopService(new Intent(this, EmuService.class));
+        long ran = (System.currentTimeMillis() - session.started) / 1000;
+        if (session.exitCode() == 0 || ran > 30) {
+            Toast.makeText(this, session.version.name + " is off", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("The emulator stopped")
+                .setMessage("Exit code " + session.exitCode() + ". Last output:\n\n" + session.logTail(1500))
+                .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { finish(); }
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    @Override
+    public void onMenu() {
+        final boolean kb = view.hasKeyboard();
+        String[] items = kb
+                ? new String[]{"Main menu (keep running)", "Terminal", "Show / hide keyboard", "Save screenshot", "Power off"}
+                : new String[]{"Main menu (keep running)", "Terminal", "Save screenshot", "Power off"};
+        new AlertDialog.Builder(this).setTitle(session.version.name + " · " + session.version.codename)
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        if (!kb && w >= 2) w++;
+                        switch (w) {
+                            case 0: startActivity(new Intent(EmulatorActivity.this, MainActivity.class)
+                                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); break;
+                            case 1: startActivity(new Intent(EmulatorActivity.this, TerminalActivity.class)); break;
+                            case 2: view.toggleKeyboard(); break;
+                            case 3: saveScreenshot(); break;
+                            case 4: session.powerOff(); break;
+                        }
+                    }
+                }).show();
+    }
+
+    private void saveScreenshot() {
+        Bitmap b = view.screenshot();
+        if (b == null) return;
+        String name = "Android-" + session.version.id + "-" + System.currentTimeMillis() + ".png";
+        try {
+            OutputStream o;
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+                v.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                v.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Early Android");
+                Uri u = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                o = getContentResolver().openOutputStream(u);
+            } else {
+                File d = new File(getExternalFilesDir(null), "Screenshots");
+                d.mkdirs();
+                o = new FileOutputStream(new File(d, name));
+            }
+            b.compress(Bitmap.CompressFormat.PNG, 100, o);
+            o.close();
+            Toast.makeText(this, "Saved to Pictures/Early Android", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not save: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // A hardware or Bluetooth keyboard types into Android; Back goes to Android too.
+    @Override
+    public boolean onKeyDown(int code, KeyEvent e) {
+        int k = Keys.toLinux(code);
+        if (k == 0) return super.onKeyDown(code, e);
+        if (e.getRepeatCount() == 0 || k == PhoneView.K_DEL) session.key(k, true);
+        return true;
+    }
+
+    @Override
+    public boolean onKeyUp(int code, KeyEvent e) {
+        int k = Keys.toLinux(code);
+        if (k == 0) return super.onKeyUp(code, e);
+        session.key(k, false);
+        return true;
+    }
+}
