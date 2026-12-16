@@ -29,9 +29,18 @@ the same emulator code built for a PC. On a phone it hasn't been run yet; see Li
 
 ## How it works
 
-It isn't a mock-up. `lib/armeabi-v7a/libemu.so` is the Android SDK emulator itself (SDK tools
-r20: QEMU with Google's goldfish virtual board and an ARM926 CPU), built as a static ARMv7 Linux
-executable. The app runs it as a child process:
+It isn't a mock-up. `lib/<abi>/libemu.so` is the Android SDK emulator itself (SDK tools r20:
+QEMU with Google's goldfish virtual board and an ARM926 CPU), built as a static Linux executable
+for both kinds of phone CPU:
+
+* `arm64-v8a`: 64-bit phones. Android installs this one on any 64-bit phone, and it is the only
+  one 64-bit-only phones (Galaxy S24, Pixel 7 and later) can run. The 2012 emulator had no code
+  generator for 64-bit ARM, so this project adds one (`tcg/aarch64` in `emulator/goldfish-r20.patch`):
+  it turns the old Android's ARM code into ARMv8 code, with a fast TLB lookup for memory, direct
+  branches between translated blocks, and calls into the emulator's C helpers.
+* `armeabi-v7a`: 32-bit phones, using the emulator's own 32-bit ARM code generator.
+
+The app runs it as a child process:
 
 * **Screen**: the emulator copies the goldfish framebuffer into a shared, memory-mapped file
   (`EMU_SHM`). The app maps it and draws it inside the phone frame.
@@ -133,14 +142,15 @@ Only the four image files are kept.
 
 ```bash
 ./build-app.sh classic EarlyAndroid.apk     # MIN_SDK 26 (Android 8.0)
-classic/emulator/build.sh                   # only to rebuild libemu.so
+classic/emulator/build.sh                   # only to rebuild libemu.so (both ABIs; or: arm / arm64)
 ```
 
 ## Limits
 
-* It needs a phone that can still run 32-bit ARM apps. Most phones up to about 2022 can, the
-  Galaxy S9 included. Some newer phones (for example Pixel 7 and later) are 64-bit only and will
-  refuse to install the app.
+* It runs on 32-bit and 64-bit ARM phones, including 64-bit-only ones such as the Galaxy S24.
+  The 64-bit build was tested by booting Android 1.5 and 4.0 under an ARMv8 CPU emulator on a PC,
+  not yet on a real 64-bit-only phone. Phones with x86 chips (a few Chromebooks and tablets) are
+  not supported.
 * The first boot of a version optimises its whole system (dexopt) and takes a few minutes. Later
   boots are faster.
 * No microphone, GPS or phone calls. The camera is shown over the old Camera app rather than fed

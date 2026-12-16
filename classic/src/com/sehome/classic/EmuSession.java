@@ -15,8 +15,8 @@ import java.util.List;
 import java.util.TimeZone;
 
 /**
- * One running emulator: the native process (lib/armeabi-v7a/libemu.so, a static ARM executable
- * built from the SDK emulator source in classic/emulator), the screen it shares through a
+ * One running emulator: the native process (lib/arm64-v8a or lib/armeabi-v7a/libemu.so, a static
+ * ARM executable built from the SDK emulator source in classic/emulator), the screen it shares through a
  * mapped file, and the input commands it reads from its stdin.
  */
 final class EmuSession {
