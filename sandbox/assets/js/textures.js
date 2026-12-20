@@ -336,14 +336,7 @@ function makeIcon(id, canvases, S) {
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   g.imageSmoothingEnabled = true;
-  if (id === ITEM_COAL) {
-    g.fillStyle = '#1d1c1b'; g.beginPath();
-    g.moveTo(S * 0.2, S * 0.55); g.lineTo(S * 0.35, S * 0.25); g.lineTo(S * 0.65, S * 0.2);
-    g.lineTo(S * 0.82, S * 0.45); g.lineTo(S * 0.7, S * 0.8); g.lineTo(S * 0.35, S * 0.82); g.closePath(); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath();
-    g.moveTo(S * 0.38, S * 0.3); g.lineTo(S * 0.62, S * 0.26); g.lineTo(S * 0.55, S * 0.42); g.closePath(); g.fill();
-    return c;
-  }
+  if (id >= 100) { drawItemIcon(g, id, S); return c; }
   const b = BLOCKS[id];
   if (b.kind === K_PLANT || b.kind === K_TORCH) { g.drawImage(canvases[b.side], S * 0.08, S * 0.08, S * 0.84, S * 0.84); return c; }
   const face = (layer, ox, oy, ux, uy, vx, vy, shade) => {
@@ -357,4 +350,33 @@ function makeIcon(id, canvases, S) {
   face(b.side, a, t, cx - a, m - t, 0, bt - m, 0.22);
   face(b.side, cx, m, r - cx, t - m, 0, bt - m, 0.4);
   return c;
+}
+
+function drawItemIcon(g, id, S) {
+  const poly = (pts, fill) => { g.fillStyle = fill; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x * S, y * S) : g.moveTo(x * S, y * S)); g.closePath(); g.fill(); };
+  const blob = (cx, cy, rx, ry, rot, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(cx * S, cy * S, rx * S, ry * S, rot, 0, 7); g.fill(); };
+  if (id === ITEM_COAL) {
+    poly([[0.2, 0.55], [0.35, 0.25], [0.65, 0.2], [0.82, 0.45], [0.7, 0.8], [0.35, 0.82]], '#1d1c1b');
+    poly([[0.38, 0.3], [0.62, 0.26], [0.55, 0.42]], 'rgba(255,255,255,0.18)');
+  } else if (id === ITEM_MEAT || id === ITEM_COOKED) {
+    const raw = id === ITEM_MEAT;
+    blob(0.5, 0.52, 0.34, 0.24, -0.5, raw ? '#b8433b' : '#7a4524');
+    blob(0.47, 0.5, 0.25, 0.15, -0.5, raw ? '#d9675c' : '#93582f');
+    g.strokeStyle = raw ? '#f1d9c9' : '#c99a62'; g.lineWidth = S * 0.035; g.beginPath();
+    g.ellipse(0.5 * S, 0.52 * S, 0.33 * S, 0.23 * S, -0.5, 2.2, 4.2); g.stroke();
+    blob(0.78, 0.3, 0.07, 0.07, 0, '#eee6da'); blob(0.84, 0.24, 0.05, 0.05, 0, '#eee6da');
+  } else if (id === ITEM_FISH || id === ITEM_COOKED_FISH) {
+    const raw = id === ITEM_FISH;
+    poly([[0.78, 0.5], [0.95, 0.32], [0.95, 0.68]], raw ? '#5f7470' : '#8a5a2c');
+    blob(0.5, 0.5, 0.32, 0.16, 0, raw ? '#8fa39d' : '#a8703a');
+    blob(0.48, 0.56, 0.26, 0.08, 0, raw ? '#dfe6e1' : '#c89154');
+    blob(0.28, 0.46, 0.03, 0.03, 0, '#111');
+  } else if (id === ITEM_SPEAR) {
+    g.save(); g.translate(S * 0.5, S * 0.5); g.rotate(-Math.PI / 4);
+    g.fillStyle = '#8a6440'; g.fillRect(-S * 0.42, -S * 0.035, S * 0.66, S * 0.07);
+    g.fillStyle = '#c9b48a'; g.fillRect(S * 0.18, -S * 0.05, S * 0.07, S * 0.1);
+    g.fillStyle = '#8d8d89'; g.beginPath(); g.moveTo(S * 0.24, -S * 0.09); g.lineTo(S * 0.46, 0); g.lineTo(S * 0.24, S * 0.09); g.closePath(); g.fill();
+    g.fillStyle = '#b5b5b0'; g.beginPath(); g.moveTo(S * 0.26, -S * 0.04); g.lineTo(S * 0.42, 0); g.lineTo(S * 0.26, 0); g.closePath(); g.fill();
+    g.restore();
+  }
 }

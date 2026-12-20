@@ -9,7 +9,7 @@ const loadJSON = k => { try { return JSON.parse(localStorage.getItem(k)) || null
 
 const settings = Object.assign({
   renderDist: IS_TOUCH ? 6 : 9, scale: IS_TOUCH ? 0.8 : 1, fov: 72, sens: 1,
-  shadows: true, clouds: true, wind: true, autoJump: IS_TOUCH, sound: true, creative: false, debug: false,
+  shadows: true, clouds: true, wind: true, autoJump: IS_TOUCH, sound: true, creative: false, debug: false, animals: true, predators: true,
 }, loadJSON(SETTINGS_KEY) || {});
 
 const G = {
@@ -18,7 +18,7 @@ const G = {
   paused: true, started: false, target: null,
   breaking: false, breakT: 0, breakKey: null, digCD: 0, placeHeld: false, placeCD: 0, swing: 0,
   parts: [], partBuf: new Float32Array(7 * 1500), input: { fwd: 0, str: 0, jump: false, sneak: false, sprint: false },
-  keys: {}, fovNow: 72, saveT: 0, waterT: 0, fps: 0, sneakToggle: false, lastJumpTap: 0,
+  keys: {}, fovNow: 72, targetMob: null, atkCD: 0, eatCD: 0, spawnT: 0, lastHurtBy: null, lastHurtT: -99, saveT: 0, waterT: 0, fps: 0, sneakToggle: false, lastJumpTap: 0,
 };
 
 // ---------------------------------------------------------------------------
@@ -31,9 +31,10 @@ async function boot() {
   setLoad(0, 'Painting textures…');
   G.tex = await generateTextures(p => setLoad(p * 0.45));
   G.renderer.uploadTextures(G.tex);
-  for (const id of CREATIVE_LIST.concat([ITEM_COAL])) G.icons[id] = makeIcon(id, G.tex.canvases, 72).toDataURL();
+  for (const id of new Set(CREATIVE_LIST.concat(ITEM_IDS))) G.icons[id] = makeIcon(id, G.tex.canvases, 72).toDataURL();
   resize();
   G.env = computeEnv(G.time);
+  bindMobs();
   newWorld(false);
   await preload(p => setLoad(0.45 + p * 0.55, 'Shaping the land…'));
   $('loading').classList.add('hidden');
@@ -52,6 +53,7 @@ function newWorld(fresh) {
   const p = G.player = new Player(w);
   p.creative = settings.creative; p.autoJump = settings.autoJump;
   G.parts.length = 0;
+  Mobs.clear();
   if (s) {
     p.pos = s.player.pos; p.yaw = s.player.yaw; p.pitch = s.player.pitch; p.health = s.player.health;
     p.flying = !!s.player.flying && settings.creative;
@@ -276,6 +278,63 @@ function placeBlock(t) {
   G.swing = 1;
   return true;
 }
+// ---- creatures, combat and food ----------------------------------------------
+function bindMobs() {
+  Mobs.onSound = (kind, pos) => Sound.voice(kind, pos, G.player.eye(), G.player.yaw);
+  Mobs.onAttackPlayer = (m, dmg, k) => {
+    const p = G.player;
+    if (p.dead || settings.creative) return;
+    p.hurt(dmg);
+    p.vel[0] += k[0] * 7; p.vel[2] += k[1] * 7; p.vel[1] = Math.max(p.vel[1], 4.2); p.onGround = false;
+    G.lastHurtBy = m.type; G.lastHurtT = G.clock;
+  };
+  Mobs.onDeath = m => {
+    const d = m.d, pal = m.palette, c = pal.fur || pal.scale || [0.5, 0.5, 0.5];
+    for (let i = 0; i < 14; i++) {
+      G.parts.push({ p: [m.pos[0] + (Math.random() - 0.5) * d.hw * 2, m.pos[1] + Math.random() * d.h * 0.6, m.pos[2] + (Math.random() - 0.5) * d.hw * 2],
+        v: [(Math.random() - 0.5) * 1.5, 1 + Math.random() * 2, (Math.random() - 0.5) * 1.5], life: 0.5 + Math.random() * 0.5,
+        size: 0.06 + Math.random() * 0.06, c: [0.5 + c[0] * 0.3, 0.5 + c[1] * 0.3, 0.5 + c[2] * 0.3].map(v => v * (m.light[0] / 15 * 0.9 + 0.1)) });
+    }
+  };
+}
+function mobDied(m) {
+  if (!m.killedByPlayer || settings.creative) return;
+  const got = [];
+  for (const [id, n] of m.d.drops) { addItem(id, n); got.push(n + ' ' + itemName(id)); }
+  if (got.length) { Sound.pop(); toast('+ ' + got.join(', ')); }
+}
+function attackMob(m) {
+  if (G.atkCD > 0) return;
+  const spear = selected() === ITEM_SPEAR;
+  G.atkCD = spear ? 0.55 : 0.42;
+  const dmg = spear ? ITEMS[ITEM_SPEAR].damage : 2;
+  Mobs.hurt(m, dmg, G.player.pos, true);
+  if (m.deadT === 0) mobDied(m);
+  Sound.hit(); buzz(22);
+  G.swing = 1;
+  const c = m.palette.fur || m.palette.scale || [0.5, 0.5, 0.5], lt = m.light[0] / 15 * 0.9 + 0.1;
+  for (let i = 0; i < 5; i++) G.parts.push({ p: [m.pos[0], m.pos[1] + m.d.h * 0.6, m.pos[2]],
+    v: [(Math.random() - 0.5) * 2.5, Math.random() * 2.5, (Math.random() - 0.5) * 2.5], life: 0.3 + Math.random() * 0.3,
+    size: 0.04 + Math.random() * 0.03, c: [c[0] * lt, c[1] * lt, c[2] * lt] });
+}
+function tryEat() {
+  const id = selected(), it = ITEMS[id];
+  if (!it || !it.heal || count(id) < 1 || G.eatCD > 0) return false;
+  const p = G.player;
+  if (p.health >= 20 && !settings.creative) { toast('You are not hungry'); G.eatCD = 0.8; return true; }
+  G.eatCD = 0.9;
+  p.health = Math.min(20, p.health + it.heal);
+  takeItem(id, 1);
+  Sound.eat(); G.swing = 1;
+  toast(id === ITEM_MEAT || id === ITEM_FISH ? 'Raw… better cooked with coal' : 'Tasty');
+  return true;
+}
+// A tap or right click: strike an animal in reach, eat what's in hand, or place a block.
+function useAction() {
+  if (G.targetMob) { attackMob(G.targetMob); return; }
+  if (tryEat()) return;
+  if (G.target) placeBlock(G.target);
+}
 function pickBlock() {
   const t = G.target;
   if (!t || !settings.creative) return;
@@ -312,12 +371,21 @@ function update(dt) {
   p.events.length = 0;
   if (p.dead) { showDeath(); return; }
   w.updateFalling(dt);
+  Mobs.enabled = settings.animals; Mobs.hostile = settings.predators;
+  G.spawnT -= dt;
+  if (G.spawnT <= 0) { G.spawnT = 0.7; const d = p.dir(); Mobs.spawnTick(w, p, G.env, settings.renderDist, [d[0], 0, d[2]]); }
+  Mobs.update(dt, w, p, G.env, settings.creative);
+  G.atkCD -= dt; G.eatCD -= dt;
   G.waterT += dt;
   if (G.waterT > 0.3) { G.waterT = 0; w.waterTick(300); }
   // Aim.
   const eye = p.eye(), dir = p.dir();
   G.target = raycast(w, eye, dir, settings.creative ? 7 : 5);
+  const mh = Mobs.raycast(eye, dir, selected() === ITEM_SPEAR ? 4.6 : 3.6);
+  G.targetMob = null;
+  if (mh && (!G.target || mh.t < G.target.t)) { G.targetMob = mh.mob; G.target = null; }
   const t = G.target;
+  if (G.breaking && G.targetMob) attackMob(G.targetMob);
   if (G.breaking && t) {
     const key = t.x + ',' + t.y + ',' + t.z;
     if (key !== G.breakKey) { G.breakKey = key; G.breakT = 0; }
@@ -327,7 +395,7 @@ function update(dt) {
     if (G.digCD <= 0 && bt > 0.2) { G.digCD = 0.24; Sound.dig(t.b); G.swing = Math.max(G.swing, 0.6); if (Math.random() < 0.5) spawnParticles(t.x, t.y, t.z, t.b, 2); }
     if (G.breakT >= 1) { breakBlock(t); G.breakT = settings.creative ? -1.2 : 0; G.breakKey = null; }
   } else { G.breakT = 0; G.breakKey = null; }
-  if (G.placeHeld) { G.placeCD -= dt; if (G.placeCD <= 0 && t) { placeBlock(t); G.placeCD = 0.25; } }
+  if (G.placeHeld) { G.placeCD -= dt; if (G.placeCD <= 0) { useAction(); G.placeCD = 0.25; } }
   G.swing = Math.max(0, G.swing - dt * 4);
   // Particles.
   const ps = G.parts;
@@ -369,8 +437,19 @@ function draw(dt) {
     pb[o] = q.p[0]; pb[o + 1] = q.p[1]; pb[o + 2] = q.p[2]; pb[o + 3] = q.size * Math.min(1, q.life * 3);
     pb[o + 4] = q.c[0]; pb[o + 5] = q.c[1]; pb[o + 6] = q.c[2]; n++;
   }
-  let hand = null;
+  let hand = null, handItems = null;
   const id = selected();
+  if (G.started && id >= 100 && ITEM_MODELS[id]) {
+    const s = G.swing, sw = Math.sin(s * Math.PI), bob = p.bobAmt, ph = p.bobPhase;
+    const spear = id === ITEM_SPEAR;
+    const local = spear
+      ? M4.mul(M4.mul(M4.mul(mTrans(0.36 + Math.sin(ph) * 0.02 * bob, -0.36 - Math.abs(Math.cos(ph)) * 0.025 * bob, -0.62 - sw * 0.4), mRotY(0.14)), mRotX(0.12 - sw * 0.12)), mScale(0.6))
+      : M4.mul(M4.mul(M4.mul(mTrans(0.44 + Math.sin(ph) * 0.02 * bob, -0.33 - Math.abs(Math.cos(ph)) * 0.025 * bob - sw * 0.1, -0.85 + sw * 0.2), mRotY(0.55)), mRotX(0.45 - sw * 0.6)), mScale(0.8));
+    const lt = G.world.lightAt(Math.floor(eye[0]), Math.floor(eye[1]), Math.floor(eye[2]));
+    const mdl = ITEM_MODELS[id];
+    const nI = writeParts(Mobs.handInst, 0, 16, M4.mul(M4.invert(view), local), mdl.parts, mdl.palette, null, [lt[0] / 15, lt[1] / 15, 0]);
+    handItems = { data: Mobs.handInst, n: nI };
+  }
   if (G.started && id && id < 100) {
     const s = G.swing, sw = Math.sin(s * Math.PI);
     const bob = p.bobAmt, ph = p.bobPhase;
@@ -387,7 +466,8 @@ function draw(dt) {
     underwater: p.eyeInWater, fogDensity: p.eyeInWater ? 0.075 : 0.0032, fogEnd: p.eyeInWater ? 1e9 : settings.renderDist * 16,
     flicker: flick, falling: G.world.falling, particles: { data: pb, n },
     target: G.started && G.target ? [G.target.x, G.target.y, G.target.z] : null,
-    breakProgress: Math.max(0, G.breakT), hand,
+    breakProgress: Math.max(0, G.breakT), hand, handItems,
+    mobs: { data: Mobs.inst, n: Mobs.instances(eye, far) },
   });
   $('fx-water').style.opacity = p.eyeInWater ? 1 : 0;
   $('fx-hurt').style.opacity = p.hurtFlash * 0.9;
@@ -455,7 +535,7 @@ function updateDebug() {
   const p = G.player, r = G.renderer;
   $('debug').textContent = `${G.fps.toFixed(0)} fps\n${p.pos.map(v => v.toFixed(1)).join(' ')}\n` +
     `chunks ${r.stats.chunks}/${G.world.chunks.size}  tris ${(r.stats.tris / 1000).toFixed(0)}k\n` +
-    `time ${(G.time * 24).toFixed(1)}h  water ${G.world.waterQ.size}`;
+    `time ${(G.time * 24).toFixed(1)}h  water ${G.world.waterQ.size}  creatures ${Mobs.list.length}`;
 }
 
 function openMenu() {
@@ -501,7 +581,6 @@ function buildInventory() {
     const d = document.createElement('div'); d.className = 'item';
     d.innerHTML = `<img src="${G.icons[id]}" alt=""><span>${itemName(id)}</span>` + (settings.creative ? '' : `<b>${G.inv[id]}</b>`);
     d.addEventListener('click', () => {
-      if (id >= 100) { toast(itemName(id) + ' is used for making things'); return; }
       const j = G.hotbar.indexOf(id); if (j >= 0 && j !== G.sel) G.hotbar[j] = G.hotbar[G.sel];
       G.hotbar[G.sel] = id; refreshHotbar(); toast(itemName(id)); Sound.click();
     });
@@ -527,13 +606,18 @@ function showDeath() {
   if (!$('dead').classList.contains('hidden')) return;
   G.paused = true; G.breaking = false; Touch.reset();
   if (document.pointerLockElement) document.exitPointerLock();
-  $('deadWhy').textContent = G.player.air <= 0.5 ? 'You ran out of air.' : G.player.pos[1] < -10 ? 'You fell out of the world.' : 'That was a long way down.';
+  const by = G.clock - G.lastHurtT < 4 ? G.lastHurtBy : null;
+  $('deadWhy').textContent = by === 'wolf' ? 'The wolf pack caught you.' : by === 'bear' ? 'A bear mauled you in the dark.' : by === 'boar' ? 'A boar gored you.'
+    : G.player.air <= 0.5 ? 'You ran out of air.' : G.player.pos[1] < -10 ? 'You fell out of the world.' : 'That was a long way down.';
   $('dead').classList.remove('hidden');
 }
 function respawn() {
   const p = G.player;
   p.dead = false; p.health = 20; p.air = 10; p.vel = [0, 0, 0]; p.pos = G.spawn.slice(); p.fallTop = null;
   $('dead').classList.add('hidden');
+  G.lastHurtBy = null;
+  for (const m of Mobs.list) if (m.d.ai === 'predator' || m.provoked > 0) m.pos[1] = -999; // shoo hunters away
+  Mobs.list = Mobs.list.filter(m => m.pos[1] > -900);
   G.paused = false;
   if (!IS_TOUCH) lockPointer();
 }
@@ -548,10 +632,11 @@ function syncSettingsUI() {
   $('lTime').style.display = s.creative ? '' : 'none';
   $('tShadows').checked = s.shadows; $('tClouds').checked = s.clouds; $('tWind').checked = s.wind;
   $('tAuto').checked = s.autoJump; $('tSound').checked = s.sound; $('tCreative').checked = s.creative; $('tDebug').checked = s.debug;
+  $('tAnimals').checked = s.animals; $('tPredators').checked = s.predators;
   $('debug').style.display = s.debug ? '' : 'none';
   $('help').textContent = IS_TOUCH
-    ? 'Left thumb: walk (push to the edge to run). Drag elsewhere to look.\nTap to place a block, hold to dig. Up arrow: jump or swim; down arrow: crouch.'
-    : 'WASD move, Space jump/swim, Shift crouch, Ctrl or double-tap W to run.\nLeft mouse dig, right mouse place, wheel or 1–9 pick, E backpack, F fly (creative).';
+    ? 'Left thumb: walk (push to the edge to run). Drag elsewhere to look.\nTap to place a block, hold to dig. Tap an animal to strike it; tap with food in hand to eat.\nUp arrow: jump or swim; down arrow: crouch.'
+    : 'WASD move, Space jump/swim, Shift crouch, Ctrl or double-tap W to run.\nLeft mouse dig or strike, right mouse place or eat, wheel or 1–9 pick, E backpack, F fly (creative).';
 }
 function clockText(t) { const h = (t * 24 + 0) % 24; return String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor((h % 1) * 60)).padStart(2, '0'); }
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
@@ -615,7 +700,7 @@ function bindTouch() {
     } else if (e.pointerId === Touch.lookId) {
       clearTimeout(Touch.holdTimer);
       const quick = e.timeStamp - Touch.start < 280 && Touch.moved < 14;
-      if (quick && !G.paused && G.target) { G.breaking = false; G.breakT = 0; placeBlock(G.target); }
+      if (quick && !G.paused) { G.breaking = false; G.breakT = 0; useAction(); }
       Touch.lookId = null; G.breaking = false;
     }
   };
@@ -710,6 +795,7 @@ function bindUI() {
   tog('tAuto', 'autoJump', () => G.player.autoJump = settings.autoJump);
   tog('tSound', 'sound', () => Sound.setEnabled(settings.sound));
   tog('tDebug', 'debug');
+  tog('tAnimals', 'animals'); tog('tPredators', 'predators', () => { if (!settings.predators) Mobs.list = Mobs.list.filter(m => m.d.ai !== 'predator'); });
   tog('tCreative', 'creative', () => {
     G.player.creative = settings.creative;
     if (!settings.creative) { G.player.flying = false; G.hotbar = G.hotbar.map(id => (G.inv[id] ? id : 0)); }

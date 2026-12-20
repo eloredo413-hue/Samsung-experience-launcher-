@@ -317,6 +317,91 @@ void main() {
   o = vec4(0.0, 0.0, 0.0, 0.6);
 }`;
 
+const MOB_VS = GLSL_HEAD + `
+layout(location=0) in vec3 a_pos;
+layout(location=1) in vec3 a_nrm;
+layout(location=2) in vec4 i_m0;
+layout(location=3) in vec4 i_m1;
+layout(location=4) in vec4 i_m2;
+layout(location=5) in vec4 i_m3;
+layout(location=6) in vec3 i_c0;
+layout(location=7) in vec3 i_c1;
+layout(location=8) in vec4 i_light;
+uniform mat4 u_vp, u_shadowVP;
+out vec3 v_world, v_n, v_col, v_shadow, v_lp;
+out vec4 v_light;
+void main() {
+  mat4 M = mat4(i_m0, i_m1, i_m2, i_m3);
+  vec4 wp = M * vec4(a_pos, 1.0);
+  vec3 n = normalize(mat3(M) * a_nrm);
+  vec3 size = vec3(length(i_m0.xyz), length(i_m1.xyz), length(i_m2.xyz));
+  v_world = wp.xyz; v_n = n;
+  v_lp = a_pos * size;
+  float g = a_pos.y + 0.5;
+  v_col = a_nrm.y > 0.5 ? i_c0 : a_nrm.y < -0.5 ? i_c1 : mix(i_c1, i_c0, smoothstep(0.08, 0.4, g));
+  v_light = i_light;
+  v_shadow = (u_shadowVP * vec4(wp.xyz + n * 0.04, 1.0)).xyz * 0.5 + 0.5;
+  gl_Position = u_vp * wp;
+}`;
+const MOB_FS = GLSL_HEAD + GLSL_SKY + `
+uniform sampler2DShadow u_shadow;
+uniform vec3 u_camPos, u_fogCol;
+uniform float u_fogDensity, u_fogEnd, u_shadowOn, u_underwater, u_flicker, u_texel, u_hand;
+in vec3 v_world, v_n, v_col, v_shadow, v_lp;
+in vec4 v_light;
+out vec4 o;
+float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float vn(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float shadowAt(vec3 sp) {
+  if (u_shadowOn < 0.5) return 1.0;
+  if (sp.x < 0.0 || sp.x > 1.0 || sp.y < 0.0 || sp.y > 1.0 || sp.z > 1.0) return 1.0;
+  float t = u_texel * 0.75, z = sp.z - 0.0004;
+  float s = texture(u_shadow, vec3(sp.xy + vec2(-t, -t), z)) + texture(u_shadow, vec3(sp.xy + vec2(t, -t), z))
+          + texture(u_shadow, vec3(sp.xy + vec2(-t, t), z)) + texture(u_shadow, vec3(sp.xy + vec2(t, t), z));
+  return s * 0.25;
+}
+void main() {
+  vec3 N = normalize(v_n);
+  // Fur / hide: fine streaky noise, a little coarser mottling.
+  vec3 q = v_lp * vec3(34.0, 20.0, 34.0);
+  float fur = vn(q) * 0.55 + vn(q * 2.3 + 7.1) * 0.3 + vn(v_lp * 6.0) * 0.15;
+  vec3 alb = v_col * (0.78 + 0.42 * fur);
+  float sky = v_light.x, blk = v_light.y;
+  float skyF = sky * sky;
+  float ndl = max(dot(N, u_lightDir), 0.0);
+  float sh = shadowAt(v_shadow) * smoothstep(0.45, 0.8, sky);
+  vec3 direct = u_sunCol * ndl * sh;
+  vec3 amb = u_ambient * mix(0.45, 1.0, 0.5 + 0.5 * N.y) * skyF;
+  vec3 torch = vec3(1.0, 0.58, 0.28) * pow(blk, 2.2) * 1.8 * u_flicker;
+  vec3 col = alb * (direct + amb + torch + vec3(0.006));
+  col = mix(col, vec3(0.6, 0.02, 0.01) * (0.2 + skyF + blk), v_light.z * 0.55);
+  col += v_col * v_light.w * (0.25 + 2.5 * u_night);
+  if (u_hand < 0.5) {
+    vec3 V = normalize(u_camPos - v_world);
+    float d = length(v_world - u_camPos);
+    float f = 1.0 - exp(-pow(d * u_fogDensity, 2.0));
+    f = max(f, smoothstep(u_fogEnd * 0.72, u_fogEnd, length((v_world - u_camPos).xz)));
+    vec3 fc = u_underwater > 0.5 ? u_fogCol : skyGradient(-V);
+    col = mix(col, fc, clamp(f, 0.0, 1.0));
+  }
+  o = vec4(tonemap(col), 1.0);
+}`;
+const MOB_SHADOW_VS = GLSL_HEAD + `
+layout(location=0) in vec3 a_pos;
+layout(location=2) in vec4 i_m0;
+layout(location=3) in vec4 i_m1;
+layout(location=4) in vec4 i_m2;
+layout(location=5) in vec4 i_m3;
+uniform mat4 u_shadowVP;
+void main() { gl_Position = u_shadowVP * (mat4(i_m0, i_m1, i_m2, i_m3) * vec4(a_pos, 1.0)); }`;
+const MOB_SHADOW_FS = GLSL_HEAD + `
+out vec4 o;
+void main() { o = vec4(1.0); }`;
+
 class Renderer {
   constructor(canvas) {
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -327,6 +412,8 @@ class Renderer {
     this.skyProg = this.program(SKY_VS, SKY_FS);
     this.partProg = this.program(PART_VS, PART_FS);
     this.lineProg = this.program(LINE_VS, LINE_FS);
+    this.mobProg = this.program(MOB_VS, MOB_FS);
+    this.mobShadowProg = this.program(MOB_SHADOW_VS, MOB_SHADOW_FS);
     this.quadCap = 0; this.ibo = gl.createBuffer();
     this.ensureQuads(1 << 16);
     this.skyVao = gl.createVertexArray();
@@ -346,6 +433,25 @@ class Renderer {
     this.partVbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.partVbo);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 28, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 16);
+    // Unit cube with normals for creatures and held items, drawn instanced.
+    const CV = [];
+    const faces = [[[1, 0, 0], [0, 0, -1], [0, 1, 0]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [1, 0, 0], [0, 0, -1]],
+      [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [-1, 0, 0], [0, 1, 0]]];
+    for (const [n, t, b] of faces) {
+      const corner = (i, j) => [0, 1, 2].map(k => n[k] * 0.5 + t[k] * i * 0.5 + b[k] * j * 0.5);
+      for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) CV.push(...corner(i, j), ...n);
+    }
+    this.mobVao = gl.createVertexArray(); gl.bindVertexArray(this.mobVao);
+    const mvb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, mvb);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(CV), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+    this.mobInst = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.mobInst);
+    const ST = 26 * 4;
+    for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(2 + i); gl.vertexAttribPointer(2 + i, 4, gl.FLOAT, false, ST, i * 16); gl.vertexAttribDivisor(2 + i, 1); }
+    gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 3, gl.FLOAT, false, ST, 64); gl.vertexAttribDivisor(6, 1);
+    gl.enableVertexAttribArray(7); gl.vertexAttribPointer(7, 3, gl.FLOAT, false, ST, 76); gl.vertexAttribDivisor(7, 1);
+    gl.enableVertexAttribArray(8); gl.vertexAttribPointer(8, 4, gl.FLOAT, false, ST, 88); gl.vertexAttribDivisor(8, 1);
     gl.bindVertexArray(null);
     this.singles = {};
     this.stats = { chunks: 0, tris: 0 };
@@ -482,6 +588,14 @@ class Renderer {
         gl.uniform3f(p.u.u_offset, f.x, f.fy, f.z);
         gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
       }
+      if (s.mobs && s.mobs.n) {
+        const mp = this.mobShadowProg; gl.useProgram(mp.p);
+        gl.uniformMatrix4fv(mp.u.u_shadowVP, false, shadowVP);
+        gl.bindVertexArray(this.mobVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.mobInst);
+        gl.bufferData(gl.ARRAY_BUFFER, s.mobs.data.subarray(0, s.mobs.n * 26), gl.STREAM_DRAW);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, s.mobs.n);
+        s.mobs.uploaded = true;
+      }
       gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
@@ -542,6 +656,24 @@ class Renderer {
       gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
     }
     gl.uniform3f(u.u_lightOverride, 0, 0, 0);
+    // Creatures.
+    const drawMobs = (inst, vp, hand) => {
+      const mp = this.mobProg; gl.useProgram(mp.p); setEnv(mp.u);
+      gl.uniformMatrix4fv(mp.u.u_vp, false, vp); gl.uniformMatrix4fv(mp.u.u_shadowVP, false, shadowVP);
+      gl.uniform3fv(mp.u.u_camPos, s.cam); gl.uniform3fv(mp.u.u_fogCol, env.fogCol);
+      gl.uniform1f(mp.u.u_fogDensity, s.fogDensity); gl.uniform1f(mp.u.u_fogEnd, s.fogEnd);
+      gl.uniform1f(mp.u.u_shadowOn, s.shadows && !hand ? 1 : 0); gl.uniform1f(mp.u.u_underwater, s.underwater ? 1 : 0);
+      gl.uniform1f(mp.u.u_flicker, s.flicker); gl.uniform1f(mp.u.u_texel, 1 / this.shadowSize); gl.uniform1f(mp.u.u_hand, hand ? 1 : 0);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex); gl.uniform1i(mp.u.u_shadow, 2);
+      gl.bindVertexArray(this.mobVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.mobInst);
+      if (!inst.uploaded) gl.bufferData(gl.ARRAY_BUFFER, inst.data.subarray(0, inst.n * 26), gl.STREAM_DRAW);
+      inst.uploaded = false;
+      gl.disable(gl.CULL_FACE);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, inst.n);
+      gl.enable(gl.CULL_FACE);
+      gl.useProgram(p.p);
+    };
+    if (s.mobs && s.mobs.n) drawMobs(s.mobs, s.vp, false);
     // Particles.
     if (s.particles.n) {
       const pp = this.partProg; gl.useProgram(pp.p); setEnv(pp.u);
@@ -579,7 +711,10 @@ class Renderer {
     }
     gl.disable(gl.BLEND);
     // Held item.
-    if (s.hand) {
+    if (s.handItems && s.handItems.n) {
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      drawMobs(s.handItems, s.vp, true);
+    } else if (s.hand) {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.CULL_FACE);
       gl.useProgram(p.p);

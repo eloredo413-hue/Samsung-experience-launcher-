@@ -33,6 +33,28 @@ so it also runs in any desktop browser (open `assets/index.html`).
   planks, coal and planks into torches, sand and coal into glass, and so on.
   Turn on **Creative mode** in the menu for every block, instant digging and flying.
 
+## Wildlife
+
+* **Deer** graze in herds on the plains and in forests; stags carry antlers. They lift
+  their heads, watch you, and bolt if you run at them or come too close (crouch to sneak up).
+* **Rabbits** hop about in ones and twos, white in the snow and sandy in the desert.
+* **Boars** root around in the woods. Leave them be: strike one and it charges.
+* **Mountain goats** live high on the peaks and cliffs and keep their footing on steep rock.
+* **Fish** swim in shoals in the sea and lakes, some silver, some golden.
+* **Wolves** come out at night and hunt in packs of two or three. They chase deer and
+  will chase you. Their eyes catch the light in the dark. They slink off at dawn.
+* **Bears** lurk in deep, dark caves. Light a torch before you go exploring.
+
+Every creature walks, trots and gallops with animated legs, is lit and shadowed like the
+world around it, and has its own call: a deer's bark, a goat's bleat, a boar's grunt, a
+wolf's howl in the distance at night, a bear's roar echoing out of a cave. Calls come
+from where the animal is, left or right, near or far.
+
+Hunting gives **raw meat** (or **raw fish**); cook it with coal in the making list and eat
+it to heal (tap, or right click, with food in hand). A **stone spear** (planks and
+cobblestone) hits more than twice as hard as a fist and reaches further. Wounded
+predators back off. Both animals and predators can be switched off in the menu.
+
 The world, your position and your backpack are saved on the phone.
 
 ## Controls
@@ -41,8 +63,8 @@ The world, your position and your backpack are saved on the phone.
 |---|---|
 | Left thumb: walk (push to the edge to run) | WASD, Ctrl or double-tap W to run |
 | Drag on the right: look | Mouse |
-| Tap: place the selected block | Right click |
-| Hold: dig | Hold left click |
+| Tap: place the selected block, strike an animal or eat | Right click (place or eat) |
+| Hold: dig, or keep striking | Hold left click (dig or strike) |
 | Up arrow: jump, swim up (double-tap to fly in creative) | Space (double-tap to fly) |
 | Down arrow: crouch | Shift |
 | Bag button: backpack and making | E |

@@ -16,7 +16,7 @@ const B = {
   FLOWER_Y: 18, CLAY: 19, BRICKS: 20, SANDSTONE: 21, TORCH: 22, STONEBRICK: 23, PINE_LOG: 24,
   PINE_LEAVES: 25, FERN: 26,
 };
-const ITEM_COAL = 100;
+const ITEM_COAL = 100, ITEM_MEAT = 101, ITEM_COOKED = 102, ITEM_SPEAR = 103, ITEM_FISH = 104, ITEM_COOKED_FISH = 105;
 
 // Mesh kinds (also read by the shaders).
 const K_CUBE = 0, K_LEAVES = 1, K_PLANT = 2, K_WATER = 3, K_GLASS = 4, K_TORCH = 5;
@@ -70,6 +70,12 @@ REPLACEABLE[B.AIR] = REPLACEABLE[B.WATER] = REPLACEABLE[B.TALLGRASS] = REPLACEAB
 
 const ITEMS = {}; // non-block items
 ITEMS[ITEM_COAL] = { id: ITEM_COAL, name: 'Coal' };
+ITEMS[ITEM_MEAT] = { id: ITEM_MEAT, name: 'Raw Meat', heal: 2 };
+ITEMS[ITEM_COOKED] = { id: ITEM_COOKED, name: 'Cooked Meat', heal: 7 };
+ITEMS[ITEM_SPEAR] = { id: ITEM_SPEAR, name: 'Stone Spear', damage: 5 };
+ITEMS[ITEM_FISH] = { id: ITEM_FISH, name: 'Raw Fish', heal: 1 };
+ITEMS[ITEM_COOKED_FISH] = { id: ITEM_COOKED_FISH, name: 'Cooked Fish', heal: 5 };
+const ITEM_IDS = Object.keys(ITEMS).map(Number);
 function itemName(id) { return id >= 100 ? ITEMS[id].name : BLOCKS[id].name; }
 function isPlaceable(id) { return id > 0 && id < 100 && id !== B.WATER; }
 
@@ -83,9 +89,13 @@ const RECIPES = [
   { out: B.STONEBRICK, n: 1, need: [[B.STONE, 1]] },
   { out: B.BRICKS, n: 1, need: [[B.CLAY, 1], [ITEM_COAL, 1]] },
   { out: B.SANDSTONE, n: 1, need: [[B.SAND, 4]] },
+  { out: ITEM_SPEAR, n: 1, need: [[B.PLANKS, 1], [B.COBBLE, 1]] },
+  { out: ITEM_COOKED, n: 1, need: [[ITEM_MEAT, 1], [ITEM_COAL, 1]] },
+  { out: ITEM_COOKED_FISH, n: 1, need: [[ITEM_FISH, 1], [ITEM_COAL, 1]] },
 ];
 
 // Order in the creative inventory.
 const CREATIVE_LIST = [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.STONEBRICK, B.BRICKS, B.PLANKS, B.LOG,
   B.PINE_LOG, B.LEAVES, B.PINE_LEAVES, B.GLASS, B.SAND, B.SANDSTONE, B.GRAVEL, B.CLAY, B.SNOW,
-  B.COAL_ORE, B.IRON_ORE, B.BEDROCK, B.TORCH, B.TALLGRASS, B.FERN, B.FLOWER_R, B.FLOWER_Y];
+  B.COAL_ORE, B.IRON_ORE, B.BEDROCK, B.TORCH, B.TALLGRASS, B.FERN, B.FLOWER_R, B.FLOWER_Y,
+  ITEM_SPEAR, ITEM_COOKED, ITEM_COOKED_FISH];
