@@ -1,6 +1,6 @@
 # Samsung Experience Home 10.0 for the Galaxy S9 (Android 10 / One UI 2.5)
 
-> Also in this repository: [Early Android](classic/README.md), an emulator app that boots Android m3 (2007) to 1.5 inside phones of their era.
+> Also in this repository: [Early Android](classic/README.md), an emulator app that boots Android m3 (2007) to 1.5 inside phones of their era, and [Stonewild](sandbox/README.md), a voxel sandbox game.
 
 `patch.sh` turns the App Cloner build of **Samsung Experience Home 10.0.00.51**
 (package `com.sec.android.app.launches`, originally `com.sec.android.app.launcher`)
