@@ -1,6 +1,6 @@
 # Samsung Experience Home 10.0 for the Galaxy S9 (Android 10 / One UI 2.5)
 
-> Also in this repository: [Early Android](classic/README.md), an emulator app that boots Android m3 (2007) to 1.5 inside phones of their era, [Stonewild](sandbox/README.md), a voxel sandbox game, and [Stringfall](rhythm/README.md), a rhythm game that makes its notes from your own MP3s (runs on Android 4.0 and up).
+> Also in this repository: [Early Android](classic/README.md), an emulator app that boots Android m3 (2007) to 1.5 inside phones of their era, [Stonewild](sandbox/README.md), a voxel sandbox game, and [Stringfall](rhythm/README.md), a rhythm game that makes its notes from your own MP3s (runs on Android 4.0 and up), and [Dream '22](dream/README.md), an AI picture maker whose results look like AI art from 2022 (Android 5.0 and up, including current phones).
 
 `patch.sh` turns the App Cloner build of **Samsung Experience Home 10.0.00.51**
 (package `com.sec.android.app.launches`, originally `com.sec.android.app.launcher`)
