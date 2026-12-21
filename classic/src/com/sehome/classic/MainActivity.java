@@ -214,6 +214,10 @@ public class MainActivity extends Activity {
                         .setPositiveButton("OK", null).show();
             } });
         }
+        if (ok) {
+            items.add("Add app (APK)…");
+            acts.add(new Runnable() { @Override public void run() { pickApk(v); } });
+        }
         items.add("Import a zip with the images…");
         acts.add(new Runnable() { @Override public void run() { pickZip(v); } });
         if (ok) {
@@ -334,8 +338,8 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- music on the SD card
 
-    private static final int PICK_MUSIC = 12;
-    private Versions.Version musicFor;
+    private static final int PICK_MUSIC = 12, PICK_APK = 13;
+    private Versions.Version musicFor, apkFor;
 
     private boolean cardFree(Versions.Version v) {
         EmuSession s = EmuSession.current;
@@ -391,6 +395,51 @@ public class MainActivity extends Activity {
                 } finally { d.close(); }
                 return "Copied to the SD card's Music folder:\n\n" + done
                         + "\nOpen Music in Android " + v.name + " after it starts. Sound comes from your phone's speaker.";
+            }
+        });
+    }
+
+    private void pickApk(Versions.Version v) {
+        if (!cardFree(v)) return;
+        apkFor = v;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/vnd.android.package-archive", "application/octet-stream"});
+        startActivityForResult(i, PICK_APK);
+    }
+
+    /** Copies an app onto the SD card's Download folder; it is installed from the Terminal. */
+    private void addApk(final Versions.Version v, final Uri u) {
+        run(v, "Copying the app to the SD card", new Job() {
+            @Override public String go(ImageStore.Progress p) throws Exception {
+                java.io.File card = ImageStore.sdCard(MainActivity.this, v);
+                if (!card.isFile()) SdCard.create(card, prefs.getInt("sd", 256));
+                String name = "app.apk";
+                long size = -1;
+                Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null);
+                if (c != null) {
+                    if (c.moveToFirst()) {
+                        if (!c.isNull(0)) name = c.getString(0);
+                        if (!c.isNull(1)) size = c.getLong(1);
+                    }
+                    c.close();
+                }
+                if (size < 0) throw new java.io.IOException("Android did not say how big " + name + " is.");
+                if (!name.toLowerCase(java.util.Locale.US).endsWith(".apk")) name = name + ".apk";
+                name = FatDisk.cleanName(name).replace(' ', '_');
+                p.update("Copying " + name, 0, -1);
+                FatDisk d = new FatDisk(card);
+                try {
+                    int dl = d.folder("Download");
+                    InputStream in = getContentResolver().openInputStream(u);
+                    try { d.add(dl, name, in, size); } finally { in.close(); }
+                } finally { d.close(); }
+                return "Copied " + name + " to the SD card's Download folder.\n\n"
+                        + "To install it: start Android " + v.name + ", wait for the home screen, open Terminal from this app's menu and type:\n\n"
+                        + "pm install -r /sdcard/Download/" + name + "\n\n"
+                        + "It says Success when done, and the app appears with the others. "
+                        + "Old versions only run apps made for them: an app for Android 4.0 needs 4.0.";
             }
         });
     }
@@ -453,6 +502,10 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
             else if (data.getData() != null) uris.add(data.getData());
             if (!uris.isEmpty()) addMusic(musicFor, uris);
+            return;
+        }
+        if (req == PICK_APK) {
+            if (res == RESULT_OK && data != null && data.getData() != null && apkFor != null) addApk(apkFor, data.getData());
             return;
         }
         if (req != PICK_ZIP || res != RESULT_OK || data == null || importFor == null) return;
