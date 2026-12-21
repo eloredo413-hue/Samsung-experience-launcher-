@@ -58,6 +58,15 @@ within 35 ms, with a mean error of 3.5 ms, and the tempo came out exactly right.
 The emulated 4.0 phone reads songs more slowly than a real one, at about real time, so the
 first play of a song waits a little longer before it starts. After that it's cached.
 
+## Speed
+
+Everything is drawn in software, so it runs the same on a 2011 phone and an emulated one.
+The static scenery is painted once. Outlined lettering, the score digits, the dial and the
+chrome trims are cached as images, so a frame allocates nothing and Android 4.0's garbage
+collector rarely pauses play. On the emulated Android 4.0 phone, a frame takes about 9 ms
+(it used to take 30), and the game holds 60 frames a second. If a device still takes more
+than 24 ms a frame, Stringfall drops the stage light beams and some sparks for the rest of the song.
+
 ## Building
 
 ```

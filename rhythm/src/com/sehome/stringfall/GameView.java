@@ -10,6 +10,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -313,7 +314,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     private void processInput() {
         Ev[] evs;
-        synchronized (events) { evs = events.toArray(new Ev[0]); events.clear(); }
+        synchronized (events) {
+            if (events.isEmpty()) return;
+            evs = events.toArray(new Ev[events.size()]); events.clear();
+        }
         for (Ev e : evs) {
             if (e.kind == 3 || e.kind == 4) {
                 if (e.lane == -2) { if (e.kind == 3) tapUi(-1, -1, true); continue; }
@@ -405,6 +409,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private void judge(String s, int col) { judgeText = s; judgeColor = col; judgeT = wallT; }
 
     private void spark(int lane, int n) {
+        if (lite) n = (n + 1) / 2;
         float x = cx + (lane + 0.5f - lanes / 2f) * laneW;
         for (int k = 0; k < n; k++) {
             int i = sparkNext = (sparkNext + 1) % SPARKS;
@@ -498,7 +503,21 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     // ---- loop ---------------------------------------------------------------------------
+    // Frame timing, logged in demo mode for tuning.
+    private long perfLock, perfDraw, perfStart;
+    private int perfFrames;
+    private void perf(long t0, long t1, long t2) {
+        perfLock += t1 - t0; perfDraw += t2 - t1; perfFrames++;
+        if (perfStart == 0) perfStart = t0;
+        if (t2 - perfStart > 3000000000L) {
+            android.util.Log.i("Stringfall", String.format(Locale.US, "fps %.1f  lock %.1f ms  draw %.1f ms  state %d",
+                    perfFrames / ((t2 - perfStart) / 1e9), perfLock / 1e6 / perfFrames, perfDraw / 1e6 / perfFrames, state));
+            perfLock = perfDraw = 0; perfFrames = 0; perfStart = t2;
+        }
+    }
+
     public void run() {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
         long last = System.nanoTime();
         SurfaceHolder holder = getHolder();
         while (running) {
@@ -511,15 +530,29 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                     processInput();
                     update(dt);
                 }
+                long t0 = System.nanoTime();
                 cv = holder.lockCanvas();
+                long t1 = System.nanoTime();
+                long d0 = System.nanoTime();
                 if (cv != null) synchronized (this) { drawFrame(cv); }
+                float ms = (System.nanoTime() - d0) / 1e6f;
+                drawMs += (ms - drawMs) * 0.05f;
+                if (!lite && state == PLAY && wallT > 3 && drawMs > 24) {
+                    lite = true;
+                    android.util.Log.i("Stringfall", "slow device: using fewer effects (" + Math.round(drawMs) + " ms a frame)");
+                }
+                long t2 = System.nanoTime();
+                if (demo) perf(t0, t1, t2);
             } catch (Exception e) {
                 android.util.Log.e("Stringfall", "frame", e);
             } finally {
                 if (cv != null) try { holder.unlockCanvasAndPost(cv); } catch (Exception ignored) {}
             }
             long spent = (System.nanoTime() - now) / 1000000L;
-            if (spent < 15) try { Thread.sleep(15 - spent); } catch (InterruptedException ignored) {}
+            // While the song is still being read, draw the loading screen at a gentle rate so
+            // the analysis gets the processor.
+            long budget = state == LOAD ? 50 : state == PLAY || state == LEADIN ? 15 : 33;
+            if (spent < budget) try { Thread.sleep(budget - spent); } catch (InterruptedException ignored) {}
         }
     }
 
@@ -534,7 +567,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final float[] flameT = {-9, -9, -9, -9, -9};
     private final Paint op = new Paint(Paint.ANTI_ALIAS_FLAG), sp = new Paint(Paint.ANTI_ALIAS_FLAG), qp = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float trussY;
-    private static final float BIND = 0.024f; // the neck's binding, as a share of its width
+    private static final float BIND = 0.024f;
+    private final float[] buzz = new float[12 * 4]; // the neck's binding, as a share of its width
 
     private void layout(int w, int h) {
         W = w; H = h;
@@ -551,7 +585,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         pauseBtn.set(w - 54 * dp, 12 * dp, w - 10 * dp, 56 * dp);
         surgeBtn.set(w - 64 * dp, hitY - 180 * dp, w, hitY - 30 * dp);
         sp.setTypeface(Typeface.DEFAULT_BOLD);
-        sp.setShadowLayer(2 * dp, 0, 1.5f * dp, 0xFF000000);
+        plateBmp = null; shortTitle = null; liquid = null;
     }
 
     private float sOf(float z) { return 1 / (1 + K * z); }
@@ -565,8 +599,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     private void plain(Canvas c, String s, float x, float y, float size, int color) {
-        sp.setTextSize(size); sp.setColor(color);
-        c.drawText(s, x, y, sp);
+        sp.setTextSize(size);
+        sp.setColor(0xC8000000); c.drawText(s, x + 0.8f * dp, y + 1.3f * dp, sp);
+        sp.setColor(color); c.drawText(s, x, y, sp);
     }
 
     private void rock(Canvas c, String s, float x, float y, float size, int top, int bottom, int alpha) {
@@ -902,6 +937,15 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             c.drawLine(xOf(side * bw / 2, zf), yOf(zf), xOf(side * bw / 2, zb), yOf(zb), q);
         }
         q.setStyle(Paint.Style.FILL);
+        // Shadows the strings cast on the board (the strings themselves are drawn live).
+        q.setStyle(Paint.Style.STROKE);
+        q.setStrokeWidth(2.2f * dp);
+        q.setColor(0x90000000);
+        for (int l = 0; l < lanes; l++) {
+            float off = laneOff(l);
+            c.drawLine(xOf(off, zf) + dp, yOf(zf), xOf(off, zb) + 2.5f * dp, yOf(zb), q);
+        }
+        q.setStyle(Paint.Style.FILL);
         // Fade into darkness at the far end.
         neckPath(zf, zb, -bw / 2 - 2 * dp, bw / 2 + 2 * dp);
         q.setShader(new LinearGradient(0, yOf(1), 0, yOf(0.4f), 0xF0000000, 0x00000000, Shader.TileMode.CLAMP));
@@ -939,7 +983,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             int n = (int) Math.ceil(startAt - songTime());
             float k = (float) (Math.ceil(startAt - songTime()) - (startAt - songTime()));
             tp.setTextAlign(Paint.Align.CENTER);
-            if (n > 0) rock(c, String.valueOf(n), cx, H * 0.45f, (70 + 30 * (1 - k)) * dp, 0xFFFFFFFF, 0xFFFFA41C, 255);
+            if (n > 0 && n < COUNT.length) rockCached(c, COUNT[n], cx, H * 0.45f, 100 * dp, (70 + 30 * (1 - k)) * dp, 0xFFFFFFFF, 0xFFFFA41C, 255, Paint.Align.CENTER);
         }
         if (state == PAUSE) drawPause(c);
         if (state == WAIT) drawWait(c);
@@ -947,8 +991,14 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         if (state == ERROR) drawError(c);
     }
 
+    private static final String[] COUNT = {"", "1", "2", "3", "4", "5"};
+    private final Paint beamPaint = new Paint(); // no anti-aliasing: big soft fills are cheaper without it
+    private boolean lite; // set when this device can't keep up; drops the costliest effects
+    private float drawMs = 16;
+
     private void drawBeams(Canvas c) {
-        p.setStyle(Paint.Style.FILL);
+        if (lite) return;
+        Paint p = beamPaint;
         int nl = LIGHTS.length;
         for (int i = 0; i < nl; i++) {
             float lx = W * (i + 0.5f) / nl, ly = trussY + 22 * dp;
@@ -1010,27 +1060,35 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 }
             }
         }
-        // Strings: silver wire, tinted while held.
+        // Strings: silver wire, tinted while held. Drawn as hairlines, which software
+        // rendering does far faster than thick lines; their shadows are in the background.
+        p.setStrokeWidth(0);
+        int lines = Math.max(2, Math.round(1.4f * dp));
         for (int l = 0; l < lanes; l++) {
             float off = laneOff(l);
             boolean held = holding[l] != null;
-            p.setStrokeWidth((held ? 3.2f : 2f) * dp);
-            p.setColor(0x90000000);
-            c.drawLine(xOf(off, zf) + dp, yOf(zf), xOf(off, zb) + 2 * dp, yOf(zb), p);
             p.setColor(held ? Skin.lighter(laneColors[l]) : 0xFFC4C8D0);
-            p.setStrokeWidth((held ? 2.6f : 1.5f) * dp);
+            int nl = held ? lines + 1 : lines;
             if (stringBuzz[l] > 0.02f) {
-                path.reset();
-                int segs = 18;
-                for (int k = 0; k <= segs; k++) {
-                    float z = zf + (zb - zf) * k / segs;
-                    float u = k / (float) segs;
-                    float wob = (float) (Math.sin(u * Math.PI) * Math.sin(wallT * 70 + k * 1.7) * stringBuzz[l] * 4 * dp * sOf(z));
-                    if (k == 0) path.moveTo(xOf(off, z) + wob, yOf(z)); else path.lineTo(xOf(off, z) + wob, yOf(z));
+                int segs = 12, k4 = 0;
+                for (int k = 0; k < segs; k++) {
+                    for (int e = 0; e < 2; e++) {
+                        int kk = k + e;
+                        float z = zf + (zb - zf) * kk / segs, u = kk / (float) segs;
+                        float wob = (float) (Math.sin(u * Math.PI) * Math.sin(wallT * 70 + kk * 1.7) * stringBuzz[l] * 4 * dp * sOf(z));
+                        buzz[k4++] = xOf(off, z) + wob; buzz[k4++] = yOf(z);
+                    }
                 }
-                c.drawPath(path, p);
-            } else c.drawLine(xOf(off, zf), yOf(zf), xOf(off, zb), yOf(zb), p);
+                for (int i = 0; i < nl; i++) {
+                    c.drawLines(buzz, 0, k4, p);
+                    for (int j = 0; j < k4; j += 2) buzz[j] += 1;
+                }
+            } else {
+                float x0 = xOf(off, zf), y0 = yOf(zf), x1 = xOf(off, zb), y1 = yOf(zb);
+                for (int i = 0; i < nl; i++) c.drawLine(x0 + i, y0, x1 + i, y1, p);
+            }
         }
+        p.setStrokeWidth(dp);
         // Strike pads.
         for (int l = 0; l < lanes; l++) {
             Bitmap pb = (pressed[l] || padFlash[l] > 0.6f) ? padLit[l] : padIdle[l];
@@ -1055,7 +1113,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             float w = laneW * 0.8f * s, hh = w * 100 / 128f;
             int alpha = x.judged == 2 ? 80 : z > 0.85f ? (int) (255 * (1 - z) / 0.15f) : 255;
             alpha = Math.max(0, Math.min(255, alpha));
-            if (surgeLeft > 0 && x.judged == 0) {
+            if (surgeLeft > 0 && x.judged == 0 && !lite) {
                 bp.setAlpha(alpha);
                 r.set(xx - w * 0.85f, y - w * 0.85f, xx + w * 0.85f, y + w * 0.85f);
                 c.drawBitmap(haloBmp, null, r, bp);
@@ -1121,53 +1179,198 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         c.drawLine(xOf(off, z0) - laneW * 0.04f * sOf(z0), yOf(z0), xOf(off, z1) - laneW * 0.04f * sOf(z1), yOf(z1), p);
     }
 
+    // ---- HUD, drawn from cached pieces ------------------------------------------------
+    // Outlined lettering and the chrome trims are slow to draw in software, so they are
+    // rendered once into bitmaps and blitted each frame. Nothing here allocates per frame.
+    private Bitmap plateBmp, pauseBmp, dialBmp, tubeBack, tubeFront;
+    private int dialLit = -1, dialMult = -1;
+    private Shader liquid;
+    private final Paint lp = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Rect src = new Rect();
+
+    /** One cached piece of outlined text. */
+    private static final class Label {
+        String s; float size; int top, bottom; Bitmap bmp; float pad, base; int w, h; long used;
+    }
+    private final ArrayList<Label> labels = new ArrayList<Label>();
+    private long labelClock;
+
+    private Label label(String s, float size, int top, int bottom) {
+        labelClock++;
+        for (int i = 0; i < labels.size(); i++) {
+            Label L = labels.get(i);
+            if (L.size == size && L.top == top && L.bottom == bottom && L.s.equals(s)) { L.used = labelClock; return L; }
+        }
+        Label L;
+        if (labels.size() < 48) { L = new Label(); labels.add(L); }
+        else { // reuse the least recently used one
+            L = labels.get(0);
+            for (int i = 1; i < labels.size(); i++) if (labels.get(i).used < L.used) L = labels.get(i);
+        }
+        tp.setTextAlign(Paint.Align.LEFT);
+        tp.setTextSize(size);
+        float pad = size * 0.2f;
+        int w = (int) Math.ceil(tp.measureText(s) + 2 * pad), h = (int) Math.ceil(size * 1.45f);
+        if (L.bmp == null || L.bmp.getWidth() < w || L.bmp.getHeight() < h) {
+            if (L.bmp != null) L.bmp.recycle();
+            L.bmp = Bitmap.createBitmap(Math.max(w, 8), Math.max(h, 8), Bitmap.Config.ARGB_8888);
+        } else L.bmp.eraseColor(0);
+        L.s = s; L.size = size; L.top = top; L.bottom = bottom; L.pad = pad; L.base = size * 1.02f; L.w = w; L.h = h; L.used = labelClock;
+        Skin.rock(new Canvas(L.bmp), tp, op, s, pad, L.base, size, top, bottom, 255);
+        return L;
+    }
+
+    /** Draws cached outlined text; drawSize lets it pop without re-rendering. */
+    private void rockCached(Canvas c, String s, float x, float y, float size, float drawSize, int top, int bottom, int alpha, Paint.Align align) {
+        Label L = label(s, size, top, bottom);
+        float k = drawSize / size, w = L.w * k;
+        float left = align == Paint.Align.CENTER ? x - w / 2 : align == Paint.Align.RIGHT ? x - w + L.pad * k : x - L.pad * k;
+        float tt = y - L.base * k;
+        lp.setAlpha(Math.max(0, Math.min(255, alpha)));
+        src.set(0, 0, L.w, L.h);
+        r.set(left, tt, left + w, tt + L.h * k);
+        c.drawBitmap(L.bmp, src, r, lp);
+    }
+
+    // Score digits: outline and fill images per character, so changing scores cost nothing.
+    private static final String SCORE_CHARS = "0123456789,";
+    private Bitmap[] glyphLine, glyphFill;
+    private float[] glyphAdv;
+    private float glyphPad, glyphBase;
+    private final char[] scoreChars = new char[16];
+
+    private void makeGlyphs(float size) {
+        int n = SCORE_CHARS.length();
+        glyphLine = new Bitmap[n]; glyphFill = new Bitmap[n]; glyphAdv = new float[n];
+        tp.setTextAlign(Paint.Align.LEFT); tp.setTextSize(size);
+        glyphPad = size * 0.2f; glyphBase = size * 1.02f;
+        int h = (int) Math.ceil(size * 1.45f);
+        for (int i = 0; i < n; i++) {
+            String ch = SCORE_CHARS.substring(i, i + 1);
+            glyphAdv[i] = tp.measureText(ch);
+            int w = (int) Math.ceil(glyphAdv[i] + 2 * glyphPad);
+            glyphLine[i] = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            glyphFill[i] = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas cl = new Canvas(glyphLine[i]), cf = new Canvas(glyphFill[i]);
+            op.setTypeface(tp.getTypeface()); op.setTextAlign(Paint.Align.LEFT); op.setTextSize(size);
+            op.setStyle(Paint.Style.STROKE); op.setStrokeJoin(Paint.Join.ROUND); op.setStrokeWidth(Math.max(2, size * 0.13f));
+            op.setColor(0xAA000000); cl.drawText(ch, glyphPad + size * 0.03f, glyphBase + size * 0.08f, op);
+            op.setColor(0xFF0E0806); cl.drawText(ch, glyphPad, glyphBase, op);
+            tp.setColor(Color.WHITE);
+            tp.setShader(new LinearGradient(0, glyphBase - size * 0.75f, 0, glyphBase, Skin.GOLD_TOP, Skin.GOLD_BOTTOM, Shader.TileMode.CLAMP));
+            cf.drawText(ch, glyphPad, glyphBase, tp);
+            tp.setShader(null);
+        }
+    }
+
+    private void drawScore(Canvas c, int value, float x, float y) {
+        int n = 0, digits = 0;
+        if (value <= 0) scoreChars[n++] = '0';
+        while (value > 0) {
+            if (digits > 0 && digits % 3 == 0) scoreChars[n++] = ',';
+            scoreChars[n++] = (char) ('0' + value % 10); value /= 10; digits++;
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            float cx2 = x;
+            for (int i = n - 1; i >= 0; i--) {
+                int g = SCORE_CHARS.indexOf(scoreChars[i]);
+                c.drawBitmap(pass == 0 ? glyphLine[g] : glyphFill[g], cx2 - glyphPad, y - glyphBase, null);
+                cx2 += glyphAdv[g];
+            }
+        }
+    }
+
+    private void makeHud() {
+        // Score plate.
+        int m = (int) (6 * dp);
+        plateBmp = Bitmap.createBitmap((int) (160 * dp) + 2 * m, (int) (46 * dp) + 2 * m, Bitmap.Config.ARGB_8888);
+        Skin.plate(new Canvas(plateBmp), qp, new RectF(m, m, m + 160 * dp, m + 46 * dp), dp, true);
+        makeGlyphs(25 * dp);
+        // Pause button.
+        float br = 19 * dp;
+        int ps = (int) (2 * br + 6 * dp);
+        pauseBmp = Bitmap.createBitmap(ps, ps, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(pauseBmp);
+        Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float bx = ps / 2f - dp, by = ps / 2f - 2 * dp;
+        q.setColor(0x90000000); c.drawCircle(bx + dp, by + 2 * dp, br, q);
+        q.setShader(Skin.chrome(by - br, by + br)); c.drawCircle(bx, by, br, q); q.setShader(null);
+        q.setColor(0xFF141214); c.drawCircle(bx, by, br * 0.74f, q);
+        q.setColor(0xFFF0F0F0);
+        c.drawRect(bx - 6 * dp, by - 7 * dp, bx - 2 * dp, by + 7 * dp, q);
+        c.drawRect(bx + 2 * dp, by - 7 * dp, bx + 6 * dp, by + 7 * dp, q);
+        // Multiplier dial (redrawn when the streak changes).
+        dialBmp = Bitmap.createBitmap((int) (68 * dp), (int) (68 * dp), Bitmap.Config.ARGB_8888);
+        dialLit = -1;
+        // Surge tube: the glass behind the liquid, and the rim and caps in front.
+        int tw = (int) (30 * dp), th = (int) (118 * dp + 16 * dp);
+        tubeBack = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
+        tubeFront = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
+        float tx = tw / 2f, top = 8 * dp, bot = th - 8 * dp;
+        c = new Canvas(tubeBack);
+        q.setColor(0xC0000000); c.drawRoundRect(new RectF(tx - 8 * dp, top, tx + 8 * dp, bot), 8 * dp, 8 * dp, q);
+        c = new Canvas(tubeFront);
+        q.setColor(0x50FFFFFF); c.drawRect(tx - 5 * dp, top + 6 * dp, tx - 2.5f * dp, bot - 6 * dp, q);
+        q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(2 * dp); q.setColor(0xFFB8BCC4);
+        c.drawRoundRect(new RectF(tx - 8 * dp, top, tx + 8 * dp, bot), 8 * dp, 8 * dp, q);
+        q.setStyle(Paint.Style.FILL);
+        for (int e = 0; e < 2; e++) {
+            float yy = e == 0 ? top : bot;
+            RectF cap = new RectF(tx - 11 * dp, yy - 4 * dp, tx + 11 * dp, yy + 4 * dp);
+            q.setShader(Skin.chrome(cap.top, cap.bottom)); c.drawRoundRect(cap, 2 * dp, 2 * dp, q); q.setShader(null);
+        }
+        liquid = null;
+    }
+
+    private void drawDial(int lit, int m) {
+        dialBmp.eraseColor(0);
+        Canvas c = new Canvas(dialBmp);
+        Paint q = qp;
+        float x = dialBmp.getWidth() / 2f, y = dialBmp.getHeight() / 2f - 2 * dp;
+        q.setStyle(Paint.Style.FILL);
+        q.setColor(0xA0000000); c.drawCircle(x + dp, y + 3 * dp, 31 * dp, q);
+        q.setShader(Skin.chrome(y - 30 * dp, y + 30 * dp)); c.drawCircle(x, y, 30 * dp, q); q.setShader(null);
+        q.setColor(0xFF0E0B0B); c.drawCircle(x, y, 25.5f * dp, q);
+        q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(5 * dp);
+        RectF a = new RectF(x - 21 * dp, y - 21 * dp, x + 21 * dp, y + 21 * dp);
+        for (int k = 0; k < 10; k++) {
+            q.setColor(k < lit ? MULT_COLORS[m - 1] : 0xFF2E2828);
+            c.drawArc(a, -90 + k * 36 + 4, 28, false, q);
+        }
+        q.setStyle(Paint.Style.FILL);
+    }
+
     private void drawHud(Canvas c, float t) {
+        if (plateBmp == null) makeHud();
         // Song progress along the top edge.
+        p.setStyle(Paint.Style.FILL);
         if (duration > 0) {
             float fr = Math.max(0, Math.min(1, t / duration));
-            p.setStyle(Paint.Style.FILL);
             p.setColor(0xC0000000); c.drawRect(0, 0, W, 5 * dp, p);
             p.setColor(0xFFFF8A1A); c.drawRect(0, 0, W * fr, 4 * dp, p);
             p.setColor(0x90FFFFFF); c.drawRect(0, 0, W * fr, 1.3f * dp, p);
         }
         // Score plate.
-        r.set(10 * dp, 12 * dp, 10 * dp + 160 * dp, 58 * dp);
-        Skin.plate(c, qp, r, dp, true);
-        tp.setTextAlign(Paint.Align.LEFT);
-        rock(c, String.format(Locale.US, "%,d", score), r.left + 14 * dp, r.top + 33 * dp, 25 * dp, Skin.GOLD_TOP, Skin.GOLD_BOTTOM, 255);
+        float px0 = 10 * dp, py0 = 12 * dp;
+        c.drawBitmap(plateBmp, px0 - 6 * dp, py0 - 6 * dp, null);
+        drawScore(c, score, px0 + 14 * dp, py0 + 33 * dp);
         sp.setTextAlign(Paint.Align.LEFT);
-        sp.setTextSize(12 * dp);
-        plain(c, ellipsize(sp, title, W - 90 * dp), r.left + 2 * dp, r.bottom + 17 * dp, 12 * dp, 0xFFF0E2C8);
-        // Pause: a chrome button.
-        float bx = pauseBtn.centerX(), by = pauseBtn.centerY(), br = 19 * dp;
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0x90000000); c.drawCircle(bx + dp, by + 2 * dp, br, p);
-        p.setShader(Skin.chrome(by - br, by + br)); c.drawCircle(bx, by, br, p); p.setShader(null);
-        p.setColor(0xFF141214); c.drawCircle(bx, by, br * 0.74f, p);
-        p.setColor(0xFFF0F0F0);
-        c.drawRect(bx - 6 * dp, by - 7 * dp, bx - 2 * dp, by + 7 * dp, p);
-        c.drawRect(bx + 2 * dp, by - 7 * dp, bx + 6 * dp, by + 7 * dp, p);
-        // Multiplier dial, left of the pads.
+        if (shortTitle == null) { sp.setTextSize(12 * dp); shortTitle = ellipsize(sp, title, W - 90 * dp); }
+        plain(c, shortTitle, px0 + 2 * dp, py0 + 46 * dp + 17 * dp, 12 * dp, 0xFFF0E2C8);
+        // Pause button.
+        c.drawBitmap(pauseBmp, pauseBtn.centerX() - pauseBmp.getWidth() / 2f + dp, pauseBtn.centerY() - pauseBmp.getHeight() / 2f + 2 * dp, null);
+        // Multiplier dial.
         float mx = Math.max(38 * dp, xOf(-bw / 2, 0) - 4 * dp), my = hitY - 104 * dp;
-        int m = mult(), mc = MULT_COLORS[m - 1];
-        p.setColor(0xA0000000); c.drawCircle(mx + dp, my + 3 * dp, 31 * dp, p);
-        p.setShader(Skin.chrome(my - 30 * dp, my + 30 * dp)); c.drawCircle(mx, my, 30 * dp, p); p.setShader(null);
-        p.setColor(0xFF0E0B0B); c.drawCircle(mx, my, 25.5f * dp, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(5 * dp);
-        r.set(mx - 21 * dp, my - 21 * dp, mx + 21 * dp, my + 21 * dp);
-        int lit = m >= 4 ? 10 : combo % 10;
-        for (int k = 0; k < 10; k++) {
-            p.setColor(k < lit ? mc : 0xFF2E2828);
-            c.drawArc(r, -90 + k * 36 + 4, 28, false, p);
-        }
-        p.setStyle(Paint.Style.FILL);
-        tp.setTextAlign(Paint.Align.CENTER);
-        rock(c, "x" + m, mx, my + 8 * dp, 21 * dp, 0xFFFFFFFF, mc, 255);
+        int m = mult(), lit = m >= 4 ? 10 : combo % 10;
+        if (lit != dialLit || m != dialMult) { drawDial(lit, m); dialLit = lit; dialMult = m; }
+        c.drawBitmap(dialBmp, mx - dialBmp.getWidth() / 2f, my - dialBmp.getHeight() / 2f + 2 * dp, null);
+        rockCached(c, MULT_LABELS[m - 1], mx, my + 8 * dp, 21 * dp, 21 * dp, 0xFFFFFFFF, MULT_COLORS[m - 1], 255, Paint.Align.CENTER);
         if (combo >= 5) {
+            if (combo != streakShown) { streakShown = combo; streakText = combo + " STREAK"; }
             sp.setTextAlign(Paint.Align.CENTER);
-            plain(c, combo + " STREAK", mx, my + 47 * dp, 11 * dp, 0xFFFFE0B0);
+            plain(c, streakText, mx, my + 47 * dp, 11 * dp, 0xFFFFE0B0);
         }
-        // Surge: a glass tube of molten gold on the right.
+        // Surge tube.
         float sxp = Math.min(W - 22 * dp, xOf(bw / 2, 0) + 10 * dp), top = hitY - 164 * dp, bot = hitY - 46 * dp;
         boolean ready = surge >= 1 && surgeLeft <= 0;
         float pulse = 0.5f + 0.5f * (float) Math.sin(wallT * 9);
@@ -1176,44 +1379,36 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             r.set(sxp - 14 * dp, top - 8 * dp, sxp + 14 * dp, bot + 8 * dp);
             c.drawRoundRect(r, 14 * dp, 14 * dp, p);
         }
-        r.set(sxp - 8 * dp, top, sxp + 8 * dp, bot);
-        p.setColor(0xC0000000); c.drawRoundRect(r, 8 * dp, 8 * dp, p);
+        float tl = sxp - tubeBack.getWidth() / 2f, tt = top - 8 * dp;
+        c.drawBitmap(tubeBack, tl, tt, null);
         if (surge > 0) {
+            if (liquid == null) liquid = new LinearGradient(0, top, 0, bot, 0xFFFFF4B0, 0xFFFF7A00, Shader.TileMode.CLAMP);
             float fy = bot - 2 * dp - (bot - top - 4 * dp) * surge;
             r.set(sxp - 6 * dp, fy, sxp + 6 * dp, bot - 2 * dp);
-            p.setShader(new LinearGradient(0, top, 0, bot, 0xFFFFF4B0, 0xFFFF7A00, Shader.TileMode.CLAMP));
-            c.drawRoundRect(r, 6 * dp, 6 * dp, p);
-            p.setShader(null);
+            p.setColor(Color.WHITE); p.setShader(liquid); c.drawRect(r, p); p.setShader(null);
             p.setColor(0xA0FFFFFF); c.drawRect(sxp - 6 * dp, fy, sxp + 6 * dp, fy + 1.5f * dp, p);
         }
-        p.setColor(0x50FFFFFF); c.drawRect(sxp - 5 * dp, top + 6 * dp, sxp - 2.5f * dp, bot - 6 * dp, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2 * dp); p.setColor(0xFFB8BCC4);
-        r.set(sxp - 8 * dp, top, sxp + 8 * dp, bot); c.drawRoundRect(r, 8 * dp, 8 * dp, p);
-        p.setStyle(Paint.Style.FILL);
-        for (int e = 0; e < 2; e++) {
-            float yy = e == 0 ? top : bot;
-            r.set(sxp - 11 * dp, yy - 4 * dp, sxp + 11 * dp, yy + 4 * dp);
-            p.setShader(Skin.chrome(r.top, r.bottom)); c.drawRoundRect(r, 2 * dp, 2 * dp, p); p.setShader(null);
-        }
+        c.drawBitmap(tubeFront, tl, tt, null);
         if (ready) {
-            tp.setTextAlign(Paint.Align.RIGHT);
-            rock(c, "SURGE!", W - 6 * dp, top - 26 * dp, 15 * dp, 0xFFFFFFFF, 0xFFFFA41C, (int) (150 + 105 * pulse));
+            rockCached(c, "SURGE!", W - 6 * dp, top - 26 * dp, 15 * dp, 15 * dp, 0xFFFFFFFF, 0xFFFFA41C, (int) (150 + 105 * pulse), Paint.Align.RIGHT);
             sp.setTextAlign(Paint.Align.RIGHT);
             plain(c, "TAP", W - 8 * dp, top - 10 * dp, 11 * dp, 0xFFFFE0A0);
         }
-        // Judgement and milestones.
-        tp.setTextAlign(Paint.Align.CENTER);
+        // Judgement and milestones: cached at their largest size and scaled for the pop.
         float age = wallT - judgeT;
         if (age < 0.55f) {
             float size = (28 + 12 * Math.max(0, 0.12f - age) / 0.12f) * dp;
-            rock(c, judgeText, cx, hitY - (hitY - topY) * 0.42f, size, 0xFFFFFFFF, judgeColor, (int) (255 * Math.min(1, (0.55f - age) * 4)));
+            rockCached(c, judgeText, cx, hitY - (hitY - topY) * 0.42f, 40 * dp, size, 0xFFFFFFFF, judgeColor, (int) (255 * Math.min(1, (0.55f - age) * 4)), Paint.Align.CENTER);
         }
         float ma = wallT - milestoneT;
         if (ma < 1.4f) {
             float size = (32 + 10 * Math.max(0, 0.15f - ma) / 0.15f) * dp;
-            rock(c, milestone, cx, topY + 74 * dp, size, 0xFFFFFFFF, 0xFFFFA41C, (int) (255 * Math.min(1, (1.4f - ma) * 2)));
+            rockCached(c, milestone, cx, topY + 74 * dp, 42 * dp, size, 0xFFFFFFFF, 0xFFFFA41C, (int) (255 * Math.min(1, (1.4f - ma) * 2)), Paint.Align.CENTER);
         }
     }
+    private static final String[] MULT_LABELS = {"x1", "x2", "x3", "x4"};
+    private String shortTitle, streakText = "";
+    private int streakShown = -1;
 
     /** Dims the stage and draws a riveted metal panel; returns its top edge. */
     private float panel(Canvas c, float w, float h) {

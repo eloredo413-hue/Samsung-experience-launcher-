@@ -124,10 +124,19 @@ final class Skin {
 
         Gel(int top, int bottom, float rad) { this.top = top; this.bottom = bottom; this.rad = rad; }
 
+        private final Bitmap[] cache = new Bitmap[2];
+
         public void draw(Canvas c) {
             Rect b = getBounds();
-            r.set(b.left + 1, b.top + 1, b.right - 1, b.bottom - 4);
-            gel(c, q, r, top, bottom, rad, down);
+            int w = b.width(), h = b.height(), k = down ? 1 : 0;
+            if (w <= 0 || h <= 0) return;
+            Bitmap bm = cache[k];
+            if (bm == null || bm.getWidth() != w || bm.getHeight() != h) {
+                bm = cache[k] = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                r.set(1, 1, w - 1, h - 4);
+                gel(new Canvas(bm), q, r, top, bottom, rad, down);
+            }
+            c.drawBitmap(bm, b.left, b.top, null);
         }
         public boolean isStateful() { return true; }
         protected boolean onStateChange(int[] st) {
@@ -150,11 +159,20 @@ final class Skin {
 
         Plate(float dp) { this.dp = dp; }
 
+        private Bitmap cache;
+
         public void draw(Canvas c) {
             Rect b = getBounds();
-            r.set(b.left + 2 * dp, b.top + 3 * dp, b.right - 4 * dp, b.bottom - 5 * dp);
-            plate(c, q, r, dp, false);
+            int w = b.width(), h = b.height();
+            if (w <= 0 || h <= 0) return;
+            if (cache == null || cache.getWidth() != w || cache.getHeight() != h) {
+                cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                r.set(2 * dp, 3 * dp, w - 4 * dp, h - 5 * dp);
+                plate(new Canvas(cache), q, r, dp, false);
+            }
+            c.drawBitmap(cache, b.left, b.top, null);
             if (down) {
+                r.set(b.left + 2 * dp, b.top + 3 * dp, b.right - 4 * dp, b.bottom - 5 * dp);
                 q.setStyle(Paint.Style.FILL);
                 q.setColor(0x40FF8A1A);
                 c.drawRoundRect(r, 8 * dp, 8 * dp, q);
